@@ -1,0 +1,7 @@
+project_name: "cell_culture"
+step: "profiling"
+kraken2_db_name: "pluspf_16_20260626"
+kraken2_confidence: 0.0
+kraken2_min_hit_groups: 2
+kraken2_memory: "24 GB"
+enable_sylph: false

@@ -1,0 +1,7 @@
+project_name: "cell_culture"
+step: "preprocessing"
+host_name: "human-t2t-hla-argos985"
+min_read_length: 1000
+min_read_qscore: 10
+keep_unclassified: false
+enable_nanoplot: true

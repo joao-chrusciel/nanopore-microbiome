@@ -1,0 +1,4 @@
+project_name: "cell_culture"
+step: "study"
+kraken2_db_name: "pluspf_16_20260626"
+enable_sylph: false

@@ -1,0 +1,7 @@
+project_name: "mouse_stool"
+step: "preprocessing"
+host_name: "mouse-mm39"
+min_read_length: 1000
+min_read_qscore: 10
+keep_unclassified: false
+enable_nanoplot: true

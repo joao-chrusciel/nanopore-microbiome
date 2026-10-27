@@ -1,0 +1,4 @@
+project_name: "mouse_stool"
+step: "study"
+kraken2_db_name: "mouse-gut_v1.0"
+enable_sylph: true

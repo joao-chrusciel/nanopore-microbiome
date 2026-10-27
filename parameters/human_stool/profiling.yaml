@@ -1,0 +1,9 @@
+project_name: "human_stool"
+step: "profiling"
+kraken2_db_name: "human-gut_v3.0"
+kraken2_confidence: 0.0
+kraken2_min_hit_groups: 2
+kraken2_memory: "32 GB"
+enable_sylph: true
+sylph_db_name: "gtdb-r232-c200-dbv2"
+sylph_taxonomy: "GTDB_r232"

@@ -1,0 +1,4 @@
+project_name: "human_stool"
+step: "study"
+kraken2_db_name: "human-gut_v3.0"
+enable_sylph: true
