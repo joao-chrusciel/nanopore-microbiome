@@ -1,0 +1,383 @@
+include { DATABASES }     from './sub_workflows/DATABASES.nf'
+include { BASECALLING }   from './sub_workflows/BASECALLING.nf'
+include { PREPROCESSING } from './sub_workflows/PREPROCESSING.nf'
+include { PROFILING }     from './sub_workflows/PROFILING.nf'
+include { STUDY }         from './sub_workflows/STUDY.nf'
+
+def readSamplesheet(String sheet_path) {
+    def lines = file(sheet_path, checkIfExists: true).text
+        .replaceFirst('^\uFEFF', '')
+        .readLines()
+        .findAll { line -> line.trim() }
+
+    def header = lines[0].split(',').collect { value -> value.trim() }
+    def missing = ['run_id', 'barcode', 'sample_id'].findAll { column -> !(column in header) }
+    if (missing) {
+        error "Samplesheet ${sheet_path} is missing the column(s): ${missing.join(', ')}"
+    }
+
+    def rows = lines.drop(1).withIndex().collect { line, index ->
+        def values = line.split(',', -1).collect { value -> value.trim() }
+        if (values.size() != header.size()) {
+            error "Samplesheet ${sheet_path}, line ${index + 2}: expected ${header.size()} columns, found ${values.size()}"
+        }
+        [header, values].transpose().collectEntries()
+    }
+
+    rows.each { row ->
+        if (!(row.barcode ==~ /barcode[0-9]{2}/)) {
+            error "Samplesheet: barcode '${row.barcode}' must look like barcode09"
+        }
+        if (!(row.sample_id ==~ /[A-Za-z][A-Za-z0-9_-]*/) || row.sample_id == 'unclassified') {
+            error "Samplesheet: sample_id '${row.sample_id}' must start with a letter and use only letters, numbers, '_' or '-'"
+        }
+    }
+
+    def pairs = rows.collect { row -> "${row.run_id}:${row.barcode}".toString() }
+    def repeated_pairs = pairs.findAll { pair -> pairs.count(pair) > 1 }.unique()
+    if (repeated_pairs) {
+        error "Samplesheet: run_id and barcode pairs appear more than once: ${repeated_pairs.join(', ')}"
+    }
+
+    def runs_per_sample = rows.groupBy { row -> row.sample_id }.collectEntries { sample, sample_rows -> [sample, sample_rows.collect { row -> row.run_id }.unique()] }
+    def split_samples = runs_per_sample.findAll { _sample, runs -> runs.size() > 1 }.keySet()
+    if (split_samples) {
+        error "Samplesheet: sample_id values used in more than one run_id: ${split_samples.join(', ')}"
+    }
+
+    return rows
+}
+
+def requireRunId() {
+    if (!params.run_id) {
+        error "--step ${params.step} needs --run_id (one library loading on one flow cell, e.g. FBG78390_L01)"
+    }
+}
+
+def databaseOnDisk(Map row) {
+    def root = params.databases_root
+    if (row.kind == 'host') {
+        return file("${root}/host/${row.name}.mmi").exists() && file("${root}/host/${row.name}.fa.gz").exists()
+    }
+    if (row.kind == 'kraken2_tar') {
+        return ['hash.k2d', 'opts.k2d', 'taxo.k2d'].every { name -> file("${root}/kraken2/${row.name}/${name}").exists() }
+    }
+    return file("${root}/${row.kind}/${row.name}/${row.file}").exists()
+}
+
+def readRunManifest(String run_dir) {
+    def manifest = file("${run_dir}/preprocessing/reports/read_accounting.tsv")
+    if (!manifest.exists()) {
+        error "Missing ${manifest}; run --step preprocessing for this run first"
+    }
+    def lines     = manifest.readLines().findAll { line -> line.trim() }
+    def header    = lines[0].split('\t').toList()
+    def clean_col = header.indexOf('clean_reads')
+    def rows      = lines.drop(1).collect { line -> line.split('\t', -1).toList() }
+    def profiled  = rows.findAll { fields -> clean_col < 0 || (fields[clean_col] ==~ /[0-9]+/ && fields[clean_col].toLong() > 0) }
+    return [all: rows.collect { fields -> fields[0] }, profiled: profiled.collect { fields -> fields[0] }]
+}
+
+def sampleName(file_path) {
+    return file_path.name.replaceFirst(/(\.metrics_.+|\.fastq\.gz|\.kreport|\.sylphmpa|\.hostile\.json|\.(raw|clean)\.seqkit\.tsv|_NanoStats\.txt)$/, '')
+}
+
+def keepSamples(List file_list, List samples, String what) {
+    def stale = file_list.collect { f -> sampleName(f) }.findAll { name -> !(name in samples) }.unique()
+    if (stale) {
+        log.warn "Ignoring ${what} of sample(s) not in the latest preprocessing run: ${stale.join(', ')}"
+    }
+    return file_list.findAll { f -> sampleName(f) in samples }
+}
+
+workflow {
+    def steps = ['databases', 'basecalling', 'preprocessing', 'profiling', 'study']
+    if (!(params.step in steps)) {
+        error "Set --step to one of: ${steps.join(', ')}. See README.md (Usage)."
+    }
+
+    def run_root           = "${params.results_root}/${params.run_id}"
+    def models_dir         = params.models_dir ?: "${params.databases_root}/dorado_models"
+    def kraken2_db         = params.kraken2_db ?: "${params.databases_root}/kraken2/${params.kraken2_db_name}"
+    def kraken2_taxonomy   = params.kraken2_taxonomy ?: (file("${kraken2_db}/taxonomy").exists() ? "${kraken2_db}/taxonomy" : kraken2_db)
+    def host_index         = params.host_index ?: "${params.databases_root}/host/${params.host_name}.mmi"
+    def deacon_index       = params.host_deacon_index ?: (params.host_deacon_name ? "${params.databases_root}/deacon/${params.host_deacon_name}/${params.host_deacon_name}.k31w15.idx" : null)
+    def sylph_db           = params.sylph_db ?: "${params.databases_root}/sylph/${params.sylph_db_name}/${params.sylph_db_name}.syl2db"
+    def sylph_taxonomy_dir = params.sylph_taxonomy_dir ?: "${params.databases_root}/sylph_taxonomy/${params.sylph_taxonomy}"
+    def mods_models        = params.basecall_mods ? params.basecall_mods.tokenize(',').collect { mod -> "${params.basecall_model}_${mod.trim()}".toString() } : []
+
+    if (params.step == 'databases') {
+        log.info """
+        ===============================================================
+        DATABASES - download and verify references
+        ===============================================================
+        requested groups                : ${params.databases}
+        databases root                  : ${params.databases_root}
+        catalog                         : ${params.database_catalog}
+        dorado models                   : ${([params.basecall_model] + mods_models).join(', ')}
+        kraken2 database                : ${params.kraken2_db_name}
+        sylph database / taxonomy       : ${params.sylph_db_name} / ${params.sylph_taxonomy}
+        host index                      : ${params.host_name}
+        deacon index (optional)         : ${params.host_deacon_name ?: 'none'}
+        ===============================================================
+        """.stripIndent()
+
+        def groups         = params.databases.tokenize(',').collect { group -> group.trim() }
+        def allowed_groups = ['dorado_models', 'kraken2', 'sylph', 'host']
+        def unknown_groups = groups - allowed_groups
+        if (!groups || unknown_groups) {
+            error "--databases must list one or more of ${allowed_groups.join(', ')}, separated by commas; got '${params.databases}'"
+        }
+        def catalog = file(params.database_catalog, checkIfExists: true).splitCsv(header: true, sep: '\t')
+        def wanted  = []
+        if ('kraken2' in groups) {
+            wanted << [kinds: ['kraken2', 'kraken2_tar'], name: params.kraken2_db_name]
+        }
+        if ('sylph' in groups) {
+            wanted << [kinds: ['sylph'], name: params.sylph_db_name]
+            wanted << [kinds: ['sylph_taxonomy'], name: params.sylph_taxonomy]
+        }
+        if ('host' in groups) {
+            wanted << [kinds: ['host'], name: params.host_name]
+            if (params.host_deacon_name) {
+                wanted << [kinds: ['deacon'], name: params.host_deacon_name]
+            }
+        }
+
+        def selected = []
+        wanted.each { item ->
+            def rows = catalog.findAll { row -> row.kind in item.kinds && row.name == item.name }
+            if (!rows) {
+                error "Database '${item.name}' (${item.kinds.join('/')}) is not in ${params.database_catalog}; add a row for it (see docs/databases.md)"
+            }
+            selected.addAll(rows)
+        }
+
+        def present = selected.findAll { row -> databaseOnDisk(row) }
+        present.each { row ->
+            log.info "Already in ${params.databases_root}, not downloaded again: ${row.kind}/${row.name}/${row.file}"
+        }
+
+        def wanted_models = 'dorado_models' in groups ? [params.basecall_model] + mods_models : []
+        def models_present = wanted_models.findAll { model -> file("${params.databases_root}/dorado_models/${model}").exists() }
+        models_present.each { model ->
+            log.info "Already in ${params.databases_root}, not downloaded again: dorado_models/${model}"
+        }
+
+        def catalog_rows = channel.fromList(selected - present)
+            .map { row -> tuple(row.kind, row.name, row.file, row.url, row.checksum_type, row.checksum ?: '') }
+        def dorado_models = channel.value(wanted_models - models_present)
+
+        DATABASES(catalog_rows, dorado_models, params.trace_report_suffix)
+    }
+
+    if (params.step == 'basecalling') {
+        requireRunId()
+        def pod5_path = params.pod5_path ?: "${params.data_root}/raw/${params.run_id}"
+
+        log.info """
+        ===============================================================
+        BASECALLING - POD5 to per-barcode BAM
+        ===============================================================
+        run id                          : ${params.run_id}
+        POD5 directory                  : ${pod5_path}
+        POD5 files per basecalling task : ${params.pod5_batch_size}
+        dorado model                    : ${params.basecall_model}
+        modified base models            : ${mods_models ? mods_models.join(', ') : 'none'}
+        models directory                : ${models_dir}
+        barcoding kit                   : ${params.barcoding_kit}
+        trimming                        : ${params.basecall_trim}
+        minimum mean qscore             : ${params.qscore_thresh}
+        GPU devices                     : cuda:${params.gpu_devices}
+        output directory                : ${run_root}/basecalling
+        ===============================================================
+        """.stripIndent()
+
+        def pod5_batches = channel.fromPath("${pod5_path}/**.pod5", checkIfExists: true)
+            .toSortedList { a, b -> a.toString() <=> b.toString() }
+            .flatMap { pod5_files ->
+                def batches      = pod5_files.collate(params.pod5_batch_size as Integer)
+                def ids          = batches.collect { batch -> "${batch[0].parent.name}_${batch[0].simpleName}".toString() }
+                def repeated_ids = ids.findAll { id -> ids.count(id) > 1 }.unique()
+                if (repeated_ids) {
+                    error "Basecalling batch names repeat under ${pod5_path}: ${repeated_ids.join(', ')}. Two batches start with files of the same name in folders of the same name, and their BAMs would overwrite each other (see docs/pipeline_notes.md#basecall)"
+                }
+                batches
+            }
+            .map { batch -> tuple("${batch[0].parent.name}_${batch[0].simpleName}".toString(), batch) }
+
+        BASECALLING(
+            pod5_batches,
+            file(models_dir, checkIfExists: true),
+            params.basecall_model,
+            params.basecall_mods ?: '',
+            params.barcoding_kit,
+            params.basecall_trim,
+            params.qscore_thresh,
+            params.gpu_devices
+        )
+    }
+
+    if (params.step == 'preprocessing') {
+        requireRunId()
+        if (!params.samplesheet) {
+            error "--step preprocessing needs --samplesheet (columns run_id,barcode,sample_id)"
+        }
+        def run_rows = readSamplesheet(params.samplesheet).findAll { row -> row.run_id == params.run_id }
+        if (!run_rows) {
+            error "No row of ${params.samplesheet} has run_id '${params.run_id}'"
+        }
+
+        def bam_barcodes     = files("${run_root}/basecalling/bam/*__*.bam").collect { bam -> bam.baseName.split('__')[-1] }.unique()
+        def rows_without_bam = run_rows.findAll { row -> !(row.barcode in bam_barcodes) }
+        if (rows_without_bam.size() == run_rows.size()) {
+            error "No basecalling BAM in ${run_root}/basecalling/bam matches a barcode of run ${params.run_id} in ${params.samplesheet} (barcodes found: ${bam_barcodes ? bam_barcodes.sort().join(', ') : 'none'})"
+        }
+        rows_without_bam.each { row ->
+            log.warn "Samplesheet barcode ${row.barcode} (sample ${row.sample_id}) has no basecalling BAM; the sample is left out (status 'missing' in barcode_counts.tsv)"
+        }
+
+        log.info """
+        ===============================================================
+        PREPROCESSING - merge, deduplicate, deplete host, filter
+        ===============================================================
+        run id                          : ${params.run_id}
+        samples in this run             : ${run_rows.size()}
+        samplesheet                     : ${params.samplesheet}
+        keep unclassified reads         : ${params.keep_unclassified}
+        host index                      : ${host_index}
+        second host pass (Deacon)       : ${deacon_index ?: 'none'}
+        minimum read length (bp)        : ${params.min_read_length}
+        minimum mean qscore (dorado qs) : ${params.min_read_qscore}
+        NanoPlot reports                : ${params.enable_nanoplot}
+        output directory                : ${run_root}/preprocessing
+        ===============================================================
+        """.stripIndent()
+
+        def samples           = channel.fromList(run_rows)
+        def expected_barcodes = channel.fromList(run_rows)
+            .map { row -> "${row.barcode}\t${row.sample_id}".toString() }
+            .collectFile(name: 'expected_barcodes.tsv', newLine: true, sort: true)
+        def chunk_bams        = channel.fromPath("${run_root}/basecalling/bam/*__*.bam", checkIfExists: true)
+        def summaries         = channel.fromPath("${run_root}/basecalling/summaries/*_summary.tsv", checkIfExists: true)
+
+        PREPROCESSING(
+            chunk_bams,
+            summaries,
+            samples,
+            expected_barcodes,
+            file(host_index, checkIfExists: true),
+            deacon_index ? file(deacon_index, checkIfExists: true) : [],
+            params.min_read_length,
+            params.min_read_qscore,
+            params.run_id,
+            "${run_root}/preprocessing/reports"
+        )
+    }
+
+    if (params.step == 'profiling') {
+        requireRunId()
+
+        log.info """
+        ===============================================================
+        PROFILING - taxonomic counts, cross-check and report
+        ===============================================================
+        run id                          : ${params.run_id}
+        kraken2 database                : ${kraken2_db}
+        kraken2 taxonomy                : ${kraken2_taxonomy}
+        kraken2 confidence              : ${params.kraken2_confidence}
+        kraken2 minimum hit groups      : ${params.kraken2_min_hit_groups}
+        sylph cross-check               : ${params.enable_sylph}
+        sylph database                  : ${params.enable_sylph ? sylph_db : 'not used'}
+        sylph taxonomy                  : ${params.enable_sylph ? params.sylph_taxonomy : 'not used'}
+        output directory                : ${run_root}/profiling
+        ===============================================================
+        """.stripIndent()
+
+        def manifest    = readRunManifest(run_root)
+        def fastq_files = keepSamples(files("${run_root}/preprocessing/fastq_clean/*.fastq.gz"), manifest.profiled, 'clean FASTQ files')
+        def no_fastq    = manifest.profiled.findAll { name -> !(name in fastq_files.collect { fq -> sampleName(fq) }) }
+        if (no_fastq) {
+            error "Clean FASTQ missing for sample(s) ${no_fastq.join(', ')} in ${run_root}/preprocessing/fastq_clean"
+        }
+        if (manifest.all.size() > manifest.profiled.size()) {
+            log.warn "Sample(s) with no read left after filtering, not profiled: ${(manifest.all - manifest.profiled).join(', ')}"
+        }
+
+        def fastq                 = channel.fromList(fastq_files).map { fq -> tuple(sampleName(fq), fq) }
+        def preprocessing_metrics = channel.fromList(keepSamples(files("${run_root}/preprocessing/metrics/*.metrics_*.tsv"), manifest.all, 'metrics files'))
+        def report_groups = [
+            keepSamples(files("${run_root}/preprocessing/read_stats/*.seqkit.tsv"), manifest.all, 'read statistics'),
+            keepSamples(files("${run_root}/preprocessing/host_depletion/*.hostile.json"), manifest.all, 'Hostile reports'),
+            keepSamples(files("${run_root}/preprocessing/nanoplot/*_NanoStats.txt"), manifest.all, 'NanoPlot statistics'),
+            files("${run_root}/preprocessing/reports/barcode_counts_mqc.tsv")
+        ]
+        def preprocessing_reports = channel.fromList(report_groups.collectMany { group -> group })
+
+        PROFILING(
+            fastq,
+            preprocessing_metrics,
+            preprocessing_reports,
+            file(kraken2_db, checkIfExists: true),
+            file(kraken2_taxonomy, checkIfExists: true),
+            params.kraken2_confidence,
+            params.kraken2_min_hit_groups,
+            params.enable_sylph ? file(sylph_db, checkIfExists: true) : [],
+            params.enable_sylph ? file(sylph_taxonomy_dir, checkIfExists: true) : [],
+            params.sylph_taxonomy,
+            file(params.multiqc_config, checkIfExists: true),
+            "${run_root}/profiling"
+        )
+    }
+
+    if (params.step == 'study') {
+        if (!params.study_runs) {
+            error "--step study needs --study_runs with the run ids to combine, e.g. --study_runs FBG78390_L01,FBH12345_L01"
+        }
+        def runs    = params.study_runs.tokenize(',').collect { run -> run.trim() }
+        def out_dir = "${params.results_root}/study_${params.project_name}"
+
+        def manifests     = runs.collectEntries { run -> [run, readRunManifest("${params.results_root}/${run}")] }
+        def kreport_files = runs.collectMany { run -> keepSamples(files("${params.results_root}/${run}/profiling/kraken2/*.kreport"), manifests[run].all, "Kraken2 reports of ${run}") }
+        def names         = kreport_files.collect { kreport -> kreport.name }
+        def repeated      = names.findAll { name -> names.count(name) > 1 }.unique()
+        if (repeated) {
+            error "Sample names repeat across runs and cannot be merged: ${repeated.join(', ')}"
+        }
+        def empty_runs = runs.findAll { run -> !kreport_files.any { kreport -> kreport.toString().contains("/${run}/profiling/") } }
+        if (empty_runs) {
+            error "No Kraken2 report found for run(s): ${empty_runs.join(', ')}. Run --step profiling for them first."
+        }
+
+        log.info """
+        ===============================================================
+        STUDY - merge count tables across runs
+        ===============================================================
+        runs                            : ${runs.join(', ')}
+        samples                         : ${kreport_files.size()}
+        kraken2 taxonomy                : ${kraken2_taxonomy}
+        sylph tables                    : ${params.enable_sylph}
+        output directory                : ${out_dir}
+        ===============================================================
+        """.stripIndent()
+
+        def metrics = channel.fromList(runs.collectMany { run ->
+            def run_metrics = [
+                files("${params.results_root}/${run}/preprocessing/metrics/*.metrics_*.tsv"),
+                files("${params.results_root}/${run}/profiling/metrics/*.metrics_*.tsv")
+            ].collectMany { group -> group }
+            keepSamples(run_metrics, manifests[run].all, "metrics files of ${run}")
+        })
+        def sylph_mpa = channel.fromList(runs.collectMany { run ->
+            keepSamples(files("${params.results_root}/${run}/profiling/sylph/*.sylphmpa"), manifests[run].all, "sylph profiles of ${run}")
+        })
+
+        STUDY(
+            channel.fromList(kreport_files),
+            sylph_mpa,
+            metrics,
+            file(kraken2_taxonomy, checkIfExists: true),
+            out_dir
+        )
+    }
+}

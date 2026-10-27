@@ -1,0 +1,23 @@
+title: "nanopore-microbiome"
+subtitle: "Oxford Nanopore shotgun metagenomics: read QC, host depletion and taxonomic profiling"
+intro_text: "Sections follow the order of the pipeline: reads per barcode, read accounting, read statistics before and after filtering, host depletion and taxonomic profiles."
+
+show_analysis_paths: false
+
+extra_fn_clean_exts:
+  - ".kreport"
+  - ".fastq.gz"
+
+module_order:
+  - custom_content
+  - seqkit
+  - nanostat
+  - hostile
+  - kraken
+  - sylphtax
+
+report_section_order:
+  barcode_counts:
+    order: 1000
+  read_accounting:
+    order: 990

@@ -1,0 +1,30 @@
+kind	name	file	url	checksum_type	checksum
+kraken2	human-gut_v3.0	hash.k2d	https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/human-gut/v3.0/kraken2_db_human-gut_v3.0/hash.k2d	none	
+kraken2	human-gut_v3.0	opts.k2d	https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/human-gut/v3.0/kraken2_db_human-gut_v3.0/opts.k2d	none	
+kraken2	human-gut_v3.0	taxo.k2d	https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/human-gut/v3.0/kraken2_db_human-gut_v3.0/taxo.k2d	none	
+kraken2	human-gut_v3.0	seqid2taxid.map	https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/human-gut/v3.0/kraken2_db_human-gut_v3.0/seqid2taxid.map	none	
+kraken2	human-gut_v3.0	taxonomy/names.dmp	https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/human-gut/v3.0/kraken2_db_human-gut_v3.0/taxonomy/names.dmp	none	
+kraken2	human-gut_v3.0	taxonomy/nodes.dmp	https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/human-gut/v3.0/kraken2_db_human-gut_v3.0/taxonomy/nodes.dmp	none	
+kraken2	human-gut_v2.0.2	hash.k2d	https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/human-gut/v2.0.2/kraken2_db_uhgg_v2.0.2/hash.k2d	none	
+kraken2	human-gut_v2.0.2	opts.k2d	https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/human-gut/v2.0.2/kraken2_db_uhgg_v2.0.2/opts.k2d	none	
+kraken2	human-gut_v2.0.2	taxo.k2d	https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/human-gut/v2.0.2/kraken2_db_uhgg_v2.0.2/taxo.k2d	none	
+kraken2	human-gut_v2.0.2	seqid2taxid.map	https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/human-gut/v2.0.2/kraken2_db_uhgg_v2.0.2/seqid2taxid.map	none	
+kraken2	human-gut_v2.0.2	taxonomy/names.dmp	https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/human-gut/v2.0.2/kraken2_db_uhgg_v2.0.2/taxonomy/names.dmp	none	
+kraken2	human-gut_v2.0.2	taxonomy/nodes.dmp	https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/human-gut/v2.0.2/kraken2_db_uhgg_v2.0.2/taxonomy/nodes.dmp	none	
+kraken2	mouse-gut_v1.0	hash.k2d	https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/mouse-gut/v1.0/kraken2_db_mouse-gut_v1.0/hash.k2d	none	
+kraken2	mouse-gut_v1.0	opts.k2d	https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/mouse-gut/v1.0/kraken2_db_mouse-gut_v1.0/opts.k2d	none	
+kraken2	mouse-gut_v1.0	taxo.k2d	https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/mouse-gut/v1.0/kraken2_db_mouse-gut_v1.0/taxo.k2d	none	
+kraken2	mouse-gut_v1.0	seqid2taxid.map	https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/mouse-gut/v1.0/kraken2_db_mouse-gut_v1.0/seqid2taxid.map	none	
+kraken2	mouse-gut_v1.0	taxonomy/names.dmp	https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/mouse-gut/v1.0/kraken2_db_mouse-gut_v1.0/taxonomy/names.dmp	none	
+kraken2	mouse-gut_v1.0	taxonomy/nodes.dmp	https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/mouse-gut/v1.0/kraken2_db_mouse-gut_v1.0/taxonomy/nodes.dmp	none	
+kraken2_tar	pluspf_16_20260626	k2_pluspf_16_GB_20260626.tar.gz	https://genome-idx.s3.amazonaws.com/kraken/k2_pluspf_16_GB_20260626.tar.gz	md5	da469f587c8404e686bf1248e130f8da
+sylph	gtdb-r232-c200-dbv2	gtdb-r232-c200-dbv2.syl2db	https://storage.googleapis.com/sylph-stuff/gtdb-r232-c200-dbv2.syl2db	md5	89ad2dbdd532be81c72e78f5d493d78d
+sylph_taxonomy	GTDB_r232	gtdb_r232_metadata.tsv.gz	https://zenodo.org/records/19646381/files/gtdb_r232_metadata.tsv.gz	md5	0b0732e06de59abb69a135ba6faa8220
+host	human-t2t-hla-argos985	human-t2t-hla-argos985.fa.gz	https://objectstorage.uk-london-1.oraclecloud.com/n/lrbvkel2wjot/b/human-genome-bucket/o/human-t2t-hla-argos985.fa.gz	sha256	398d1088e2d3274f294ac6f0b7cbc1e9d3a4cc64209b5543b630dbfd89eca7a7
+host	human-t2t-hla	human-t2t-hla.fa.gz	https://objectstorage.uk-london-1.oraclecloud.com/n/lrbvkel2wjot/b/human-genome-bucket/o/human-t2t-hla.fa.gz	sha256	ec15cf43d0618266841eda7e9f68a5d1d6de5fbbd9d3793be444f1c9a4ea0be1
+host	mouse-mm39	mouse-mm39.fa.gz	https://objectstorage.uk-london-1.oraclecloud.com/n/lrbvkel2wjot/b/human-genome-bucket/o/mouse-mm39.fa.gz	sha256	94d08476468027092ed8b6714fd00e6a0b8ef556a5d899c9a1619eb8d9ec9e8c
+host	cho-crigri-picrh-1.0	cho-crigri-picrh-1.0.fa.gz	https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/003/668/045/GCF_003668045.3_CriGri-PICRH-1.0/GCF_003668045.3_CriGri-PICRH-1.0_genomic.fna.gz	md5	9c7ed3f95a6fe684157ff4480a3ece2d
+host	vero-who-p1.0	vero-who-p1.0.fa.gz	https://ftp.ncbi.nlm.nih.gov/genomes/all/GCA/015/252/025/GCA_015252025.1_Vero_WHO_p1.0/GCA_015252025.1_Vero_WHO_p1.0_genomic.fna.gz	md5	f228778eb86a08f74e8c5a84a074203f
+host	bovine-ars-ucd2.0	bovine-ars-ucd2.0.fa.gz	https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/002/263/795/GCF_002263795.3_ARS-UCD2.0/GCF_002263795.3_ARS-UCD2.0_genomic.fna.gz	md5	b856ff696adbb5bebd858cd28c96878a
+deacon	panhuman-1	panhuman-1.k31w15.idx	https://objectstorage.uk-london-1.oraclecloud.com/n/lrbvkel2wjot/b/human-genome-bucket/o/deacon/3/panhuman-1.k31w15.idx	none	
+deacon	panmouse-1	panmouse-1.k31w15.idx	https://objectstorage.uk-london-1.oraclecloud.com/n/lrbvkel2wjot/b/human-genome-bucket/o/deacon/3/panmouse-1.k31w15.idx	none	
