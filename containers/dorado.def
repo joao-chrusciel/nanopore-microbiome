@@ -1,0 +1,47 @@
+Bootstrap: docker
+From: debian@{{ DEBIAN_DIGEST }}
+
+%post
+    apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        wget \
+        procps \
+        samtools="{{ DEBIAN_SAMTOOLS_VERSION }}" \
+        && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+    cd /opt
+    mkdir -p dorado
+    cd dorado
+    wget -O dorado.tar.gz "https://cdn.oxfordnanoportal.com/software/analysis/dorado-{{ DORADO_VERSION }}-linux-x64.tar.gz"
+    tar --no-same-owner -xzf dorado.tar.gz
+    rm dorado.tar.gz
+    DORADO_BIN="$(find /opt/dorado -type f -path '*/bin/dorado' | head -n 1)"
+    test -x "$DORADO_BIN"
+    ln -sf "$DORADO_BIN" /usr/local/bin/dorado
+
+    dpkg-query -W > /opt/dpkg.lock
+
+%environment
+    export LANG="C.UTF-8"
+    export LC_ALL="C.UTF-8"
+
+%test
+    dorado --version
+    samtools --version
+    ps --version
+
+%labels
+    author Joao Henrique Chrusciel
+    version {{ IMAGES_VERSION }}
+    base debian:{{ DEBIAN_TAG }}@{{ DEBIAN_DIGEST }}
+    dorado {{ DORADO_VERSION }}
+
+%help
+    Basecalling, demultiplexing and model download for nanopore-microbiome.
+
+    dorado=={{ DORADO_VERSION }}
+    samtools=={{ DEBIAN_SAMTOOLS_VERSION }}
+
+    Dorado is distributed under the Oxford Nanopore Technologies PLC Public
+    License 1.0 (research purposes only). Do not redistribute this image
+    combined with GPL-licensed software. See docs/pipeline_notes.md#containers.

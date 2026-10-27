@@ -1,0 +1,45 @@
+Bootstrap: docker
+From: mambaorg/micromamba@{{ MICROMAMBA_DIGEST }}
+
+%post
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    micromamba install -y -n base -c conda-forge -c bioconda --strict-channel-priority \
+        python={{ PYTHON_VERSION }} \
+        pandas={{ PANDAS_VERSION }} \
+        kraken2={{ KRAKEN2_VERSION }} \
+        taxpasta={{ TAXPASTA_VERSION }} \
+        sylph={{ SYLPH_VERSION }} \
+        sylph-tax={{ SYLPH_TAX_VERSION }} \
+        procps-ng={{ PROCPS_NG_VERSION }}
+    micromamba clean --all --yes
+    micromamba env export -n base --explicit > /opt/conda/environment.lock
+
+%environment
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    export PATH="/opt/conda/bin:$PATH"
+    export LANG="C.UTF-8"
+    export LC_ALL="C.UTF-8"
+
+%test
+    kraken2 --version
+    taxpasta --version
+    sylph --version
+    sylph-tax --help
+    python -c "import pandas"
+    ps --version
+
+%labels
+    author Joao Henrique Chrusciel
+    version {{ IMAGES_VERSION }}
+    base mambaorg/micromamba:{{ MICROMAMBA_TAG }}@{{ MICROMAMBA_DIGEST }}
+
+%help
+    Taxonomic profiling for nanopore-microbiome.
+
+    kraken2=={{ KRAKEN2_VERSION }}
+    taxpasta=={{ TAXPASTA_VERSION }}
+    sylph=={{ SYLPH_VERSION }}
+    sylph-tax=={{ SYLPH_TAX_VERSION }}
+    python=={{ PYTHON_VERSION }}
+    pandas=={{ PANDAS_VERSION }}
+    procps-ng=={{ PROCPS_NG_VERSION }}
