@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to this pipeline are recorded here. The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-10-26
+
+### Added
+
+- Five-step Nextflow DSL2 pipeline (`--step databases | basecalling | preprocessing | profiling | study`) for Oxford Nanopore shotgun metagenomics, from POD5 files to species, genus and family count tables.
+- Basecalling with Dorado 2.1.2 in batches of POD5 files, with modified base models and per-barcode demultiplexing.
+- Preprocessing: reads per barcode report with a carryover check, merging of batches and MinKNOW runs per sample, deduplication by read ID, host depletion with Hostile (optional Deacon second pass) that keeps the methylation tags, length and quality filter, read statistics and a read accounting table.
+- Profiling: Kraken2 with the MGnify human gut catalog v3.0 as the source of read counts, taxpasta count and relative abundance tables, sylph with GTDB r232 as an independent check, and a MultiQC report.
+- Study step that merges the tables of several flow cells, keeping the run as the batch column.
+- Database step with a catalog of download URLs and, where the provider publishes one, an upstream checksum checked after the download; files already in the databases folder are not downloaded again, and a launch that downloads files writes a manifest with the size and SHA-256 of each file it downloaded.
+- Four Apptainer definitions (`dorado`, `preprocessing`, `profiling`, `multiqc`) with pinned versions in `containers/versions.txt`.
+- Parameter files for human stool, mouse stool and cell culture; profiles for Atria, a local machine and stub tests.
+- Documentation following The Turing Way: README, specification, pipeline notes, databases, parameters, outputs, Atria guide, downstream analysis plan, methods glossary and references.
