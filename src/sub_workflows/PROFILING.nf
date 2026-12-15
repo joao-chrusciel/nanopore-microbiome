@@ -13,6 +13,7 @@ workflow PROFILING {
         kraken2_taxonomy
         kraken2_confidence
         kraken2_min_hit_groups
+        kraken2_memory_mapping
         sylph_db
         sylph_taxonomy_dir
         sylph_taxonomy
@@ -20,7 +21,7 @@ workflow PROFILING {
         out_dir
 
     main:
-        KRAKEN2(fastq, kraken2_db, kraken2_confidence, kraken2_min_hit_groups)
+        KRAKEN2(fastq, kraken2_db, kraken2_confidence, kraken2_min_hit_groups, kraken2_memory_mapping)
         TAXPASTA_TABLES(KRAKEN2.out.kreport.collect(), kraken2_taxonomy, "${out_dir}/tables")
 
         sylph_reports = channel.empty()

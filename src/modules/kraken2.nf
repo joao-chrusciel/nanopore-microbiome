@@ -10,6 +10,7 @@ process KRAKEN2 {
         path kraken2_db
         val  confidence
         val  min_hit_groups
+        val  memory_mapping
 
     output:
         path "${sample_id}.kreport",               emit: kreport
@@ -27,6 +28,7 @@ process KRAKEN2 {
             --threads ${task.cpus} \\
             --confidence ${confidence} \\
             --minimum-hit-groups ${min_hit_groups} \\
+            ${memory_mapping ? '--memory-mapping' : ''} \\
             --report "${sample_id}.kreport" \\
             --output - \\
             reads.fastq \\

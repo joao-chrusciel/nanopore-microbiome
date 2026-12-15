@@ -13,6 +13,7 @@ All notable changes to this pipeline are recorded here. The format follows [Keep
 ### Added
 
 - Optional `group` column in the samplesheet, and a `design/` folder in the study output with the sample table (`samples.tsv`), the number of samples of each group in each run (`design_table.tsv`) and a design check (`design_check.txt`) that warns when the group of the samples could be confounded with the run they were sequenced in, so flow cells with different designs can be merged and the confounding is visible before the statistics.
+- `kraken2_memory_mapping` (default `false`) runs Kraken2 with `--memory-mapping`, reading the database from disk instead of loading it into RAM, for machines with less free RAM than the database.
 
 ### Changed
 

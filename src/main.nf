@@ -326,6 +326,7 @@ workflow {
         kraken2 taxonomy                : ${kraken2_taxonomy}
         kraken2 confidence              : ${params.kraken2_confidence}
         kraken2 minimum hit groups      : ${params.kraken2_min_hit_groups}
+        kraken2 memory mapping          : ${params.kraken2_memory_mapping}
         sylph cross-check               : ${params.enable_sylph}
         sylph database                  : ${params.enable_sylph ? sylph_db : 'not used'}
         sylph taxonomy                  : ${params.enable_sylph ? params.sylph_taxonomy : 'not used'}
@@ -361,6 +362,7 @@ workflow {
             file(kraken2_taxonomy, checkIfExists: true),
             params.kraken2_confidence,
             params.kraken2_min_hit_groups,
+            params.kraken2_memory_mapping,
             params.enable_sylph ? file(sylph_db, checkIfExists: true) : [],
             params.enable_sylph ? file(sylph_taxonomy_dir, checkIfExists: true) : [],
             params.sylph_taxonomy,
