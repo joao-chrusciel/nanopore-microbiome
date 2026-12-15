@@ -211,7 +211,7 @@ Defaults live in [`src/nextflow.config`](src/nextflow.config); the full list, wi
 | `--publish_raw_bam` | Also saves the merged BAM from before host depletion | `false` |
 | `--keep_unclassified` | Treats reads without a barcode as an extra sample | `false` |
 
-Two parameters, `--images_dir` and `--kraken2_memory` (the memory given to each Kraken2 task, `32 GB` by default), must be changed on the command line or in a `-params-file`, not inside a Nextflow profile, because the process settings read them when the configuration is parsed.
+The process settings read `--images_dir` and `--kraken2_memory` (the memory given to each Kraken2 task, `32 GB` by default) only when each task starts, so both can be set on the command line, in a `-params-file` or in a profile, like the other parameters.
 
 ## Reproducibility
 
