@@ -7,6 +7,7 @@ All notable changes to this pipeline are recorded here. The format follows [Keep
 ### Fixed
 
 - The pipeline stopped at parse time under the strict syntax parser, the default in Nextflow 26.10 (`No such variable: name` in `databases.nf`, although `nextflow lint` passed). The four `publishDir` paths built from process inputs (DOWNLOAD_DATABASE_FILE, READ_ACCOUNTING, TAXPASTA_TABLES, SYLPH_MERGE) are now closures, and the stub runs of the five steps publish the same files under the strict and the older parser on Nextflow 26.10.7.
+- The build arguments in `containers/versions.txt` are written without quotes, because Apptainer 1.6.0 reads `--build-arg-file` literally and kept the quotes inside each value, so the build of `dorado.sif` stopped at `invalid reference format` on the Debian digest.
 
 ### Changed
 
