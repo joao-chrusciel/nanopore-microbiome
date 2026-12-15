@@ -8,6 +8,7 @@ All notable changes to this pipeline are recorded here. The format follows [Keep
 
 - The pipeline stopped at parse time under the strict syntax parser, the default in Nextflow 26.10 (`No such variable: name` in `databases.nf`, although `nextflow lint` passed). The four `publishDir` paths built from process inputs (DOWNLOAD_DATABASE_FILE, READ_ACCOUNTING, TAXPASTA_TABLES, SYLPH_MERGE) are now closures, and the stub runs of the five steps publish the same files under the strict and the older parser on Nextflow 26.10.7.
 - The build arguments in `containers/versions.txt` are written without quotes, because Apptainer 1.6.0 reads `--build-arg-file` literally and kept the quotes inside each value, so the build of `dorado.sif` stopped at `invalid reference format` on the Debian digest.
+- DEMUX dropped the `@RG` line of the second MinKNOW run in a batch that spans two runs, because `samtools cat` keeps only the header of the first file of each barcode, so the reads of that run pointed to a read group that their barcode BAM did not declare. DEMUX now builds each header from the `@RG` lines of all files of the barcode, as MERGE_DEDUP does.
 
 ### Changed
 

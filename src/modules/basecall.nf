@@ -80,7 +80,11 @@ process DEMUX {
 
         while IFS= read -r label; do
             awk -F/ -v l="\${label}" '\$(NF-1) == l' demux_files.txt > "\${label}.list"
-            samtools cat -b "\${label}.list" -o "${chunk_id}__\${label}.bam"
+            samtools view -H "\$(head -n 1 "\${label}.list")" | { grep -v '^@RG' || true; } > "\${label}.header.sam"
+            while IFS= read -r f; do
+                samtools view -H "\$f" | { grep '^@RG' || true; }
+            done < "\${label}.list" | sort -u >> "\${label}.header.sam"
+            samtools cat -h "\${label}.header.sam" -b "\${label}.list" -o "${chunk_id}__\${label}.bam"
         done < labels.txt
 
         rm -rf demux/
