@@ -533,6 +533,20 @@ The study step combines the runs listed in `--study_runs` (for the first study, 
 
 The files have the same names and columns as their per-run counterparts. The one addition in meaning is that `run_id` in `reports/read_accounting.tsv` identifies the library loading of each sample. If every flow cell was loaded once, it is the flow-cell batch column for the statistical models; if any flow cell was loaded twice, build a separate `flow_cell` column in the sample metadata (see [`downstream_analysis.md`](downstream_analysis.md)). Barcode counts, cross-sample duplicates and the MultiQC report stay per run.
 
+### Study design
+
+**Path:** `<results_root>/study_<project_name>/design/`, written only when the study step gets `--samplesheet`.
+
+The design files record which samples were merged, from which run and in which group, and check whether the group of each sample can be told apart from the run (flow cell or library loading) it was sequenced in. Any design is accepted, balanced or not; the check only warns, in the log and in `design_check.txt`, when a difference between groups could also be a difference between runs.
+
+| File | Contents |
+|---|---|
+| `samples.tsv` | One row per merged sample: `sample_id`, `run_id` and `group` (`NA` when the samplesheet has no `group` column) |
+| `design_table.tsv` | One row per run and group, with the number of samples (`samples`), zero included, so a group missing from a run shows as 0; written only when the samplesheet has a `group` column |
+| `design_check.txt` | The design warnings, one per line, or a line saying there is none; written only when the samplesheet has a `group` column |
+
+Warnings: group and run fully confounded (every run holds a single group), a group present in a single run, and a run without samples of some group. With one group, or with all samples in one run, the check is skipped and the file says so.
+
 ## Pipeline information
 
 **Path:** `<results_root>/pipeline_info/`.

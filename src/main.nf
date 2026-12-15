@@ -31,6 +31,15 @@ def readSamplesheet(String sheet_path) {
         if (!(row.sample_id ==~ /[A-Za-z][A-Za-z0-9_-]*/) || row.sample_id == 'unclassified') {
             error "Samplesheet: sample_id '${row.sample_id}' must start with a letter and use only letters, numbers, '_' or '-'"
         }
+        if ('group' in header && !(row.group ==~ /[A-Za-z0-9][A-Za-z0-9_.-]*/)) {
+            error "Samplesheet: group '${row.group}' of sample ${row.sample_id} must start with a letter or number and use only letters, numbers, '_', '.' or '-'; fill the group of every row or leave the column out"
+        }
+    }
+
+    def groups_per_sample = rows.groupBy { row -> row.sample_id }.collectEntries { sample, sample_rows -> [sample, sample_rows.collect { row -> row.group }.unique()] }
+    def mixed_groups = groups_per_sample.findAll { _sample, groups -> groups.size() > 1 }.keySet()
+    if ('group' in header && mixed_groups) {
+        error "Samplesheet: sample_id values with more than one group: ${mixed_groups.join(', ')}"
     }
 
     def pairs = rows.collect { row -> "${row.run_id}:${row.barcode}".toString() }
@@ -63,6 +72,31 @@ def databaseOnDisk(Map row) {
         return ['hash.k2d', 'opts.k2d', 'taxo.k2d'].every { name -> file("${root}/kraken2/${row.name}/${name}").exists() }
     }
     return file("${root}/${row.kind}/${row.name}/${row.file}").exists()
+}
+
+def studyDesign(List samples) {
+    def runs   = samples.collect { s -> s.run_id }.unique().sort()
+    def groups = samples.collect { s -> s.group }.unique().sort()
+    def counts = runs.collectMany { run -> groups.collect { group -> [run, group, samples.count { s -> s.run_id == run && s.group == group }] } }
+    def notes  = []
+    if (groups.size() < 2 || runs.size() < 2) {
+        notes << "Design check skipped: the study has ${groups.size()} group(s) in ${runs.size()} run(s), so group and run cannot be confounded."
+        return [counts: counts, warnings: [], notes: notes]
+    }
+    def groups_in_run = runs.collectEntries { run -> [run, groups.findAll { group -> counts.any { c -> c[0] == run && c[1] == group && c[2] > 0 } }] }
+    def runs_of_group = groups.collectEntries { group -> [group, runs.findAll { run -> group in groups_in_run[run] }] }
+    def warnings = []
+    if (runs.every { run -> groups_in_run[run].size() == 1 }) {
+        warnings << "Group and run are fully confounded: every run holds samples of a single group, so a difference between groups cannot be told apart from a difference between runs."
+    } else {
+        groups.findAll { group -> runs_of_group[group].size() == 1 }.each { group ->
+            warnings << "Group ${group} is in a single run (${runs_of_group[group][0]}), so its difference from the other groups cannot be told apart from the effect of that run."
+        }
+        runs.findAll { run -> groups_in_run[run].size() < groups.size() }.each { run ->
+            warnings << "Run ${run} has no sample of group(s) ${(groups - groups_in_run[run]).join(', ')}."
+        }
+    }
+    return [counts: counts, warnings: warnings, notes: notes]
 }
 
 def readRunManifest(String run_dir) {
@@ -376,6 +410,33 @@ workflow {
         def sylph_mpa = channel.fromList(runs.collectMany { run ->
             keepSamples(files("${params.results_root}/${run}/profiling/sylph/*.sylphmpa"), manifests[run].all, "sylph profiles of ${run}")
         })
+
+        if (params.samplesheet) {
+            def merged_samples = runs.collectMany { run -> manifests[run].all.collect { sample -> [sample_id: sample, run_id: run] } }
+            def sheet_rows     = readSamplesheet(params.samplesheet).findAll { row -> row.run_id in runs }
+            def has_group      = sheet_rows && sheet_rows[0].containsKey('group')
+            def group_of       = sheet_rows.collectEntries { row -> [row.sample_id, has_group ? row.group : 'NA'] }
+            def not_in_sheet   = merged_samples.findAll { s -> !group_of.containsKey(s.sample_id) }.collect { s -> s.sample_id }
+            if (not_in_sheet) {
+                log.warn "Samples in the merged runs but not in ${params.samplesheet}, left out of the design table: ${not_in_sheet.join(', ')}"
+            }
+            def samples = merged_samples.findAll { s -> group_of.containsKey(s.sample_id) }.collect { s -> s + [group: group_of[s.sample_id]] }
+            def sample_lines = ["sample_id\trun_id\tgroup"] + samples.collect { s -> "${s.sample_id}\t${s.run_id}\t${s.group}".toString() }
+            channel.of(sample_lines.join('\n') + '\n').collectFile(name: 'samples.tsv', storeDir: "${out_dir}/design")
+            if (has_group) {
+                def design = studyDesign(samples)
+                def design_lines = ["run_id\tgroup\tsamples"] + design.counts.collect { c -> "${c[0]}\t${c[1]}\t${c[2]}".toString() }
+                channel.of(design_lines.join('\n') + '\n').collectFile(name: 'design_table.tsv', storeDir: "${out_dir}/design")
+                design.notes.each { note -> log.info note }
+                design.warnings.each { warning -> log.warn "Study design: ${warning}" }
+                def check_lines = design.warnings ?: (design.notes ?: ["No design warning: every group is in more than one run and every run has samples of every group."])
+                channel.of(check_lines.join('\n') + '\n').collectFile(name: 'design_check.txt', storeDir: "${out_dir}/design")
+            } else {
+                log.info "The samplesheet has no group column, so the study step writes the sample table without a design check."
+            }
+        } else {
+            log.info "No --samplesheet given, so the study step writes no sample table and no design check."
+        }
 
         STUDY(
             channel.fromList(kreport_files),

@@ -10,6 +10,10 @@ All notable changes to this pipeline are recorded here. The format follows [Keep
 - The build arguments in `containers/versions.txt` are written without quotes, because Apptainer 1.6.0 reads `--build-arg-file` literally and kept the quotes inside each value, so the build of `dorado.sif` stopped at `invalid reference format` on the Debian digest.
 - DEMUX dropped the `@RG` line of the second MinKNOW run in a batch that spans two runs, because `samtools cat` keeps only the header of the first file of each barcode, so the reads of that run pointed to a read group that their barcode BAM did not declare. DEMUX now builds each header from the `@RG` lines of all files of the barcode, as MERGE_DEDUP does.
 
+### Added
+
+- Optional `group` column in the samplesheet, and a `design/` folder in the study output with the sample table (`samples.tsv`), the number of samples of each group in each run (`design_table.tsv`) and a design check (`design_check.txt`) that warns when the group of the samples could be confounded with the run they were sequenced in, so flow cells with different designs can be merged and the confounding is visible before the statistics.
+
 ### Changed
 
 - Dorado 2.2.0 (was 2.1.2), and HAC v6.1.0 (`dna_r10.4.1_e8.2_400bps_hac@v6.1.0`, was SUP v5.2.0) as the default basecalling model in `src/nextflow.config` and in every `basecalling.yaml` and `databases.yaml`, with the same `4mC_5mC@v1` and `6mA@v1` modification models.
