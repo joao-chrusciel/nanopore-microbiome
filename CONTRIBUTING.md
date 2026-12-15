@@ -51,7 +51,7 @@ Keep one logical change per commit (an atomic commit), so a single commit can be
 Before opening a pull request, run the stub test from the repository root. It checks that every step connects correctly, without containers, GPUs or real data:
 
 ```sh
-NXF_VER=25.04.6 nextflow lint src/
+nextflow lint src/
 nextflow run src/main.nf -profile test -stub-run --step databases --databases_root tests/results/databases
 nextflow run src/main.nf -profile test -stub-run --step basecalling
 nextflow run src/main.nf -profile test -stub-run --step preprocessing
@@ -59,7 +59,7 @@ nextflow run src/main.nf -profile test -stub-run --step profiling
 nextflow run src/main.nf -profile test -stub-run --step study
 ```
 
-The `--databases_root` override keeps the stub downloads out of `tests/data/databases`, which holds the empty placeholder files the other steps read. `nextflow lint` first appeared in Nextflow 25.04, so it does not exist in 24.10 even though the pipeline runs there; `NXF_VER=25.04.6` makes the launcher fetch the version v0.1.0 was linted with, for this one command.
+The `--databases_root` override keeps the stub downloads out of `tests/data/databases`, which holds the empty placeholder files the other steps read. `nextflow lint` first appeared in Nextflow 25.04, so it needs 25.04 or later even though the pipeline runs on 24.10; with an older launcher, prefix it with `NXF_VER=26.10.7` (the release the current code was linted with) for that one command. Nextflow 26.10 parses scripts with the strict syntax parser by default, so run the stub test there as is, and once more with `NXF_SYNTAX_PARSER=v1` if a change touches directives or closures: the two runs should publish the same files under `tests/results/`. Run the five commands from bash, or type each one in full: in zsh, an option kept in an unquoted shell variable reaches Nextflow as a single word, so a `--databases_root` passed that way is silently ignored and the databases stub writes into `tests/data/databases`.
 
 When a change affects results (a new tool version, a different threshold), also run it on the small real test subset described in [`docs/atria.md`](docs/atria.md) and report the before and after numbers in the pull request.
 

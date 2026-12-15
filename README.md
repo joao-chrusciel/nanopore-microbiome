@@ -73,11 +73,11 @@ flowchart TD
 
 - A GNU/Linux system.
 - Java 17 or later.
-- Nextflow 24.10 or later. The manifest stops the pipeline on an older version; we ran `nextflow lint` and the stub tests of v0.1.0 with Nextflow 25.04.6.
+- Nextflow 24.10 or later. The manifest stops the pipeline on an older version. We ran `nextflow lint` and the stub tests of v0.1.0 with Nextflow 25.04.6, and those of the current code with Nextflow 26.10.7, under both its strict syntax parser (the default in that release) and the older parser (`NXF_SYNTAX_PARSER=v1`); the current code has not been rerun on 24.10 or 25.04.
 - Apptainer 1.2.0 or later (the first version with `--build-arg-file`, which the image build uses).
 - For basecalling only: an NVIDIA GPU and a driver that supports CUDA 12.8 (NVIDIA's GPU computing platform), which Dorado 2.x requires. Run `nvidia-smi` on the GPU node and check that the `CUDA Version` in its header reads 12.8 or higher (native CUDA 12.8 support starts at driver 570.26).
 - Disk space. One flow cell of POD5 can take about 253 GiB, the databases about 75 GB (our planning estimate for the core set), and the Dorado download alone about 3.5 GB while its image is built.
-- Internet access, only for the image build, the databases step and, the first time, for fetching the Nextflow version that runs `nextflow lint` (see the stub test below).
+- Internet access, only for the image build, the databases step and, with a launcher older than Nextflow 25.04, for fetching a release that has `nextflow lint` (see the stub test below).
 
 ### 1. Clone the repository
 
@@ -120,7 +120,7 @@ The parameter file asks for four groups through `--databases`: `dorado_models`, 
 A stub run replaces the tools with placeholder commands, so it checks in seconds that the five steps connect (inputs found, outputs named, files published), without containers, GPUs or real data. Three small reporting processes have no placeholder (the barcode report, the check of read IDs shared between samples and the read accounting), so the stub run executes their real `awk`, `sort` and `join` code on the placeholder files, with the tools installed on the machine. It does not test results.
 
 ```sh
-NXF_VER=25.04.6 nextflow lint src/
+nextflow lint src/
 nextflow run src/main.nf -profile test -stub-run --step databases --databases_root tests/results/databases
 nextflow run src/main.nf -profile test -stub-run --step basecalling
 nextflow run src/main.nf -profile test -stub-run --step preprocessing
@@ -128,7 +128,7 @@ nextflow run src/main.nf -profile test -stub-run --step profiling
 nextflow run src/main.nf -profile test -stub-run --step study
 ```
 
-Everything lands in `tests/results/`, including the Nextflow trace, report and timeline (`tests/results/pipeline_info/`), because `src/nextflow.config` builds those paths after the `test` profile has set `results_root`. The `--databases_root` override keeps the stub downloads away from `tests/data/databases`, which holds the empty placeholder files read by the other steps; `.gitignore` ignores anything else written there, so the files of a run that forgets the override stay out of git. `nextflow lint` first appeared in Nextflow 25.04, so it does not exist in 24.10 even though the pipeline runs there. Hence the `NXF_VER=25.04.6` prefix, which makes the Nextflow launcher fetch the version we linted v0.1.0 with, for this one command.
+Everything lands in `tests/results/`, including the Nextflow trace, report and timeline (`tests/results/pipeline_info/`), because `src/nextflow.config` builds those paths after the `test` profile has set `results_root`. The `--databases_root` override keeps the stub downloads away from `tests/data/databases`, which holds the empty placeholder files read by the other steps; `.gitignore` ignores anything else written there, so the files of a run that forgets the override stay out of git. `nextflow lint` first appeared in Nextflow 25.04, so it needs 25.04 or later even though the pipeline itself accepts 24.10; with an older launcher, a prefix such as `NXF_VER=26.10.7` fetches a release that has it, for that one command. An older release also needs a Java it supports: on a machine with Java 25, Nextflow 25.04.6 stops with `Unsupported class file major version 69`.
 
 ## Usage
 
@@ -248,7 +248,7 @@ On Atria (profile `atria`), the four processes that write files from reads befor
 
 ## Current status and pending decisions
 
-Version 0.1.0 passes `nextflow lint` (Nextflow 25.04.6) and the stub test of all five steps. We also tested by hand a few situations the stub test does not reach: a databases rerun skipping the files already present, an unknown `--databases` group, a samplesheet barcode without a BAM, a run with no matching barcode at all, a samplesheet with a byte order mark and Windows line breaks, a stale FASTQ of a sample no longer in the read accounting table (ignored by profiling with a warning) and an invalid barcode format. The four images have not been built on Atria yet, and the pipeline has not run on real data, so no number produced by it has been checked. The following decisions are still open, each waiting on a benchmark or on the lab:
+Version 0.1.0 passes `nextflow lint` (Nextflow 25.04.6) and the stub test of all five steps; the current code passes both on Nextflow 26.10.7, where the stub runs publish the same 80 files under the strict and the older syntax parser. We also tested by hand a few situations the stub test does not reach: a databases rerun skipping the files already present, an unknown `--databases` group, a samplesheet barcode without a BAM, a run with no matching barcode at all, a samplesheet with a byte order mark and Windows line breaks, a stale FASTQ of a sample no longer in the read accounting table (ignored by profiling with a warning) and an invalid barcode format. The four images have not been built on Atria yet, and the pipeline has not run on real data, so no number produced by it has been checked. The following decisions are still open, each waiting on a benchmark or on the lab:
 
 1. Basecalling model: SUP v5.2.0 (default) or HAC v6.0.0, both with 4mC_5mC and 6mA, to be benchmarked on a few pilot POD5 files.
 1. Kraken2 database: UHGG v3.0 (default) or v2.0.2, for continuity with the July pilot.

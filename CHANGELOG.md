@@ -4,6 +4,14 @@ All notable changes to this pipeline are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+### Fixed
+
+- The pipeline stopped at parse time under the strict syntax parser, the default in Nextflow 26.10 (`No such variable: name` in `databases.nf`, although `nextflow lint` passed). The four `publishDir` paths built from process inputs (DOWNLOAD_DATABASE_FILE, READ_ACCOUNTING, TAXPASTA_TABLES, SYLPH_MERGE) are now closures, and the stub runs of the five steps publish the same files under the strict and the older parser on Nextflow 26.10.7.
+
+### Changed
+
+- `nextflow lint` runs with the installed Nextflow (25.04 or later) instead of a pinned `NXF_VER=25.04.6`, which needs a Java older than 25.
+
 ## [0.1.0] - 2026-10-26
 
 ### Added

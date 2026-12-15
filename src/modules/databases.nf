@@ -1,5 +1,5 @@
 process DOWNLOAD_DATABASE_FILE {
-    publishDir "${params.databases_root}/${kind}/${name}/", mode: 'move', overwrite: true, saveAs: { f -> f.endsWith('.manifest.tsv') ? null : f }
+    publishDir path: { "${params.databases_root}/${kind}/${name}/" }, mode: 'move', overwrite: true, saveAs: { f -> f.endsWith('.manifest.tsv') ? null : f }
     label 'cpu_low'
     label 'preprocessing'
     tag "${name}:${file_path}"
