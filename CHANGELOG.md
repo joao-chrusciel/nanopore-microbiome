@@ -12,7 +12,7 @@ All notable changes to this pipeline are recorded here. The format follows [Keep
 ### Changed
 
 - Dorado 2.2.0 (was 2.1.2), and HAC v6.1.0 (`dna_r10.4.1_e8.2_400bps_hac@v6.1.0`, was SUP v5.2.0) as the default basecalling model in `src/nextflow.config` and in every `basecalling.yaml` and `databases.yaml`, with the same `4mC_5mC@v1` and `6mA@v1` modification models.
-- `nextflow lint` runs with the installed Nextflow (25.04 or later) instead of a pinned `NXF_VER=25.04.6`, which needs a Java older than 25.
+- Nextflow 26.10.7 or later is required (`nextflowVersion = '!>=26.10.7'`, was 24.10.0), since the code was adapted to and tested on Nextflow 26.10 only, and `nextflow lint` runs with the installed Nextflow instead of a pinned `NXF_VER=25.04.6`. A run on a release other than the tested 26.10.7 and 26.10.8 starts with a warning that shows how to run the tested release with `NXF_VER=26.10.7`.
 - The labels `dorado`, `preprocessing`, `profiling` and `multiqc` build the image path from `images_dir`, and the label `kraken2` takes its memory from `kraken2_memory`, inside closures that Nextflow runs when each task starts, so both parameters can now be set in a profile too, and not only on the command line or in a `-params-file`.
 
 ## [0.1.0] - 2026-10-26

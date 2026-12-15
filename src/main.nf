@@ -91,6 +91,11 @@ def keepSamples(List file_list, List samples, String what) {
 }
 
 workflow {
+    def tested_nextflow = ['26.10.7', '26.10.8']
+    if (!(nextflow.version.toString() in tested_nextflow)) {
+        log.warn "This pipeline was tested on Nextflow ${tested_nextflow.join(' and ')}, and this run uses ${nextflow.version}. To run on a tested release, start the command with NXF_VER=26.10.7 (Nextflow downloads that release once and leaves the installed one unchanged)."
+    }
+
     def steps = ['databases', 'basecalling', 'preprocessing', 'profiling', 'study']
     if (!(params.step in steps)) {
         error "Set --step to one of: ${steps.join(', ')}. See README.md (Usage)."
