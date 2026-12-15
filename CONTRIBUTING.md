@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping us improve this pipeline. This file explains how we propose, review and record changes, so that anyone in the lab (including people who are not bioinformaticians) can follow what changed and why.
+Thank you for helping us improve this pipeline. This file explains how we propose, review and record changes, so that anyone using the pipeline (including people who are not bioinformaticians) can follow what changed and why.
 
 ## Before you start
 
@@ -9,19 +9,19 @@ Thank you for helping us improve this pipeline. This file explains how we propos
 
 ## Branches
 
-We keep `main` always runnable. Every change starts in its own branch, named after the kind of change and a short description:
+Every change starts in its own branch, so that `main` stays runnable at all times, and the branch is named after the kind of change and a short description:
 
 ```txt
 feat/sylph-profiling
 fix/demux-barcode-parsing
-docs/readme-atria-section
+docs/readme-slurm-section
 ```
 
 ## Commits
 
 Commit messages are short, direct and instructional: they say what is added, changed, removed or fixed, without long explanations (those go in the pull request, in `CHANGELOG.md` or in `docs/`). We follow The Turing Way for the shape of the message: a summary line of 50 characters or fewer in the imperative mood ("add", not "added"), and, when a body is needed, a blank line followed by lines wrapped at about 72 characters that explain what changed and why.
 
-The Turing Way does not define commit prefixes, so the prefixes below are the lab's convention. The first five are the ones we already use; `remove:` and `security:` mirror the categories of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), the changelog format that The Turing Way recommends; `docs:`, `test:` and `build:` are types recommended by @commitlint/config-conventional, which the [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) specification cites as examples (the specification itself mandates only `feat:` and `fix:`), and they are optional.
+The Turing Way does not define commit prefixes, so the prefixes below are the convention of this repository. The first five are the ones we already use; `remove:` and `security:` mirror the categories of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), the changelog format that The Turing Way recommends; `docs:`, `test:` and `build:` are types recommended by @commitlint/config-conventional, which the [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) specification cites as examples (the specification itself mandates only `feat:` and `fix:`), and they are optional.
 
 | Prefix | Use it when you... | Example |
 |---|---|---|
@@ -61,7 +61,7 @@ nextflow run src/main.nf -profile test -stub-run --step study
 
 The `--databases_root` override keeps the stub downloads out of `tests/data/databases`, which holds the empty placeholder files the other steps read. Nextflow 26.10 parses scripts with the strict syntax parser by default, so run the stub test there as is, and once more with `NXF_SYNTAX_PARSER=v1` if a change touches directives or closures: the two runs should publish the same files under `tests/results/`. Run the five commands from bash, or type each one in full: in zsh, an option kept in an unquoted shell variable reaches Nextflow as a single word, so a `--databases_root` passed that way is silently ignored and the databases stub writes into `tests/data/databases`.
 
-When a change affects results (a new tool version, a different threshold), also run it on the small real test subset described in [`docs/atria.md`](docs/atria.md) and report the before and after numbers in the pull request.
+When a change affects results (a new tool version, a different threshold), also run it on a small real subset, as described in [`tests/README.md`](tests/README.md), and report the before and after numbers in the pull request.
 
 ## Pull requests and review
 

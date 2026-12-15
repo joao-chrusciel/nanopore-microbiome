@@ -2,11 +2,11 @@
 
 This file lists the software, reference databases and published evidence behind nanopore-microbiome v0.1.0, a pipeline that takes Oxford Nanopore Technologies (ONT) sequencing runs of stool or cell-culture samples from raw signal files (POD5, the format the sequencer writes) to species and family count tables. It has two kinds of reader in mind: someone writing the Methods section of a paper, who needs the citation and the exact version, and someone reviewing a design choice, who needs to know which study the choice rests on. The reasoning behind each choice is written in [`specification.md`](specification.md) and [`pipeline_notes.md`](pipeline_notes.md), with database choices and their known issues in [`databases.md`](databases.md) and the R statistics in [`downstream_analysis.md`](downstream_analysis.md); here we keep the source, the version and a short note on what we use it for.
 
-## How to read this file
+## Layout of this file
 
 Each entry gives the citation (authors, year, title, journal, volume and pages or article number), the DOI (digital object identifier, a permanent link to the publication) or a URL when there is no publication, the version the pipeline uses, and a short note on its role. When a paper has more than ten authors, the list stops after the sixth name, followed by "et al.". Software versions come from [`containers/versions.txt`](../containers/versions.txt), which is passed to `apptainer build`, and parameter defaults from [`src/nextflow.config`](../src/nextflow.config). The packages those tools pull in are resolved only when an image is built and are then listed inside the image (see [Bioconda and the micromamba base image](#bioconda-and-the-micromamba-base-image)), so the exact software of a run is the built `.sif` file, not `versions.txt` alone. Database versions come from [`references/database_catalog.tsv`](../references/database_catalog.tsv), and each launch of the `databases` step records the files it downloaded in a `db_manifest_<timestamp>.tsv` in `databases_root` (size in bytes and sha256 checksum of every file; for dorado models, the folder size and one checksum of the whole folder). A file already in `databases_root` is not downloaded again (the log prints "Already in <databases_root>, not downloaded again:" followed by the file), so each manifest covers only the downloads of its own launch, and the snapshot of a database sits in the manifest of the launch that downloaded it. That presence check does not verify the file; the sha256 in the earlier manifest does. A launch that fails writes no manifest at all, so the files it finished before failing stay in `databases_root` with no record, and we either delete them, so that the next launch downloads and records them, or hash them by hand (this follows from our reading of the code and has not been tested, see [`databases.md`](databases.md#the-manifest)). In other words, the version written here is the one we pinned, and the manifests record the snapshot we downloaded. A later run reads those files unless a path parameter such as `--kraken2_db` or `--host_index` points somewhere else.
 
-We checked every DOI on 2026-10-26, against Crossref for journal articles and bioRxiv preprints and against DataCite for Zenodo and Bioconductor records, comparing authors, title, journal, volume and pages with the citation given here. We also checked that every URL answered on the same day. A preprint is a manuscript that has not been peer reviewed yet, and we flag each one. Anything we could not check is marked "(not verified)" and listed again in [What we could not verify](#what-we-could-not-verify), so the list can be trusted as far as it goes and no further.
+We checked every DOI on 2026-10-26 (the HumGut entry, added later, on 2026-12-15 against PubMed), against Crossref for journal articles and bioRxiv preprints and against DataCite for Zenodo and Bioconductor records, comparing authors, title, journal, volume and pages with the citation given here. We also checked that every URL answered on the same day. A preprint is a manuscript that has not been peer reviewed yet, and we flag each one. Anything we could not check is marked "(not verified)" and listed again in [Unverified points](#unverified-points), so the list can be trusted as far as it goes and no further.
 
 ## Contents
 
@@ -18,7 +18,7 @@ We checked every DOI on 2026-10-26, against Crossref for journal articles and bi
 - [Downstream statistics (R, outside the pipeline)](#downstream-statistics-r-outside-the-pipeline)
 - [Roadmap: assembly and functional profiling](#roadmap-assembly-and-functional-profiling)
 - [Project practices](#project-practices)
-- [What we could not verify](#what-we-could-not-verify)
+- [Unverified points](#unverified-points)
 
 ## Workflow and containers
 
@@ -28,17 +28,17 @@ The pipeline is a set of Nextflow processes, and each process runs inside one of
 
 Di Tommaso P, Chatzou M, Floden EW, Barja PP, Palumbo E, Notredame C. 2017. Nextflow enables reproducible computational workflows. *Nature Biotechnology* 35(4):316-319. https://doi.org/10.1038/nbt.3820
 
-- **Version used:** Nextflow 26.10.7 or later. The manifest in `src/nextflow.config` sets `nextflowVersion = '!>=26.10.7'`, and the leading `!` makes Nextflow stop, instead of only warning, when an older version is used. The code is checked with `nextflow lint src/` (see [`CONTRIBUTING.md`](../CONTRIBUTING.md#testing)); v0.1.0 was linted with 25.04.6 and the current code with 26.10.7 and 26.10.8, the releases whose default strict syntax parser the current code was adapted to.
+- **Version used:** Nextflow 26.10.7 or later. The manifest in `src/nextflow.config` sets `nextflowVersion = '!>=26.10.7'`, and the leading `!` makes Nextflow stop, instead of only warning, when an older version is used. The code is checked with `nextflow lint src/` (see [`CONTRIBUTING.md`](../CONTRIBUTING.md#testing)); v0.1.0 was linted with 25.04.6 and the current code with 26.10.7 and 26.10.8, the releases whose default strict syntax parser the current code was adapted to. A run on a release other than the tested 26.10.7 and 26.10.8 starts with a warning that shows `NXF_VER=26.10.7 nextflow run ...`, which downloads that release once without changing the installed one.
 - **Source:** https://github.com/nextflow-io/nextflow
-- **Role:** workflow manager. It runs each step (`--step databases`, `basecalling`, `preprocessing`, `profiling`, `study`) as a chain of processes, reuses cached results with `-resume`, and writes the timeline, report and trace files of each launch to `<results_root>/pipeline_info/` (by default `results/pipeline_info/`; the `test` profile writes to `tests/results/pipeline_info/`). `-resume` does not help the `databases` step, because its finished downloads are moved out of Nextflow's `work/` folder (publishDir mode `move`) and the cache has nothing left to reuse; that step skips files already in `databases_root` instead (see [How to read this file](#how-to-read-this-file)).
+- **Role:** workflow manager. It runs each step (`--step databases`, `basecalling`, `preprocessing`, `profiling`, `study`) as a chain of processes, reuses cached results with `-resume`, and writes the timeline, report and trace files of each launch to `<results_root>/pipeline_info/` (by default `results/pipeline_info/`; the `test` profile writes to `tests/results/pipeline_info/`). `-resume` does not help the `databases` step, because its finished downloads are moved out of Nextflow's `work/` folder (publishDir mode `move`) and the cache has nothing left to reuse; that step skips files already in `databases_root` instead (see [Layout of this file](#layout-of-this-file)).
 
 ### Apptainer (Singularity)
 
 Kurtzer GM, Sochat V, Bauer MW. 2017. Singularity: Scientific containers for mobility of compute. *PLOS ONE* 12(5):e0177459. https://doi.org/10.1371/journal.pone.0177459
 
-- **Version used:** Apptainer 1.2.0 or later, because the build reads `containers/versions.txt` through `--build-arg-file`, which arrived in Apptainer 1.2.0 (https://github.com/apptainer/apptainer/blob/main/CHANGELOG.md). The version installed on the Atria cluster is still to be confirmed (not verified).
+- **Version used:** Apptainer 1.2.0 or later, because the build reads `containers/versions.txt` through `--build-arg-file`, which arrived in Apptainer 1.2.0 (https://github.com/apptainer/apptainer/blob/main/CHANGELOG.md). The installed version can be checked with `apptainer --version`.
 - **Source:** https://apptainer.org
-- **Role:** Apptainer descends from Singularity, the container system this paper describes. It runs each tool inside a read-only image without root access, and it gives the basecalling process access to the GPU (graphics processing unit) through `--nv` (the `atria` profile adds `--nvccli`, an experimental Apptainer option that needs `nvidia-container-cli` on the node). Images are built with `apptainer build --build-arg-file containers/versions.txt --warn-unused-build-args images/<name>.sif containers/<name>.def`. Each image starts from a base image pinned by digest (the sha256 fingerprint of one exact build; a tag such as `12-slim` can later be moved to a newer build, a digest cannot): `dorado.sif` from Debian 12 slim (`debian:12-slim`, digest `sha256:7ff6ba31527b9e336162fa061746c366c4b2032f4d2cff2078bea43f78efe3f8`), and the other three from the micromamba image below. The tags and digests are kept in `versions.txt` and in the labels of each image. At build time, `dorado.sif` writes its Debian package list, with versions, to `/opt/dpkg.lock` (`dpkg-query -W`).
+- **Role:** Apptainer descends from Singularity, the container system this paper describes. It runs each tool inside a read-only image without root access, and it gives the basecalling process access to the GPU (graphics processing unit) through `--nv`, in every profile that runs containers. Images are built with `apptainer build --build-arg-file containers/versions.txt --warn-unused-build-args images/<name>.sif containers/<name>.def`. Each image starts from a base image pinned by digest (the sha256 fingerprint of one exact build; a tag such as `12-slim` can later be moved to a newer build, a digest cannot): `dorado.sif` from Debian 12 slim (`debian:12-slim`, digest `sha256:7ff6ba31527b9e336162fa061746c366c4b2032f4d2cff2078bea43f78efe3f8`), and the other three from the micromamba image below. The tags and digests are kept in `versions.txt` and in the labels of each image. At build time, `dorado.sif` writes its Debian package list, with versions, to `/opt/dpkg.lock` (`dpkg-query -W`).
 
 ### Bioconda and the micromamba base image
 
@@ -65,13 +65,13 @@ Stamouli S, Beber ME, Normark T, Christensen TA, Andersson-Li L, Borry M, Jamy M
 Krakau S, Straub D, Gourlé H, Gabernet G, Nahnsen S. 2022. nf-core/mag: a best-practice pipeline for metagenome hybrid assembly and binning. *NAR Genomics and Bioinformatics* 4(1):lqac007. https://doi.org/10.1093/nargab/lqac007
 
 - **Versions consulted:** nf-core/taxprofiler 2.0.1 (https://github.com/nf-core/taxprofiler/releases/tag/2.0.1) and nf-core/mag 5.5.0 (https://github.com/nf-core/mag/releases/tag/5.5.0).
-- **Role:** we did not run either pipeline, since neither accepts POD5 nor removes duplicated read IDs, and taxprofiler starts from FASTQ files (plain-text read sequences with a quality score per base). We did borrow their interfaces and defaults: taxpasta tables for the Kraken2 output, a minimum read length of 1,000 bp, and host removal (nf-core's name for what we call host depletion; the two terms mean the same thing) by minimap2 alignment keeping only the unmapped reads. nf-core/mag 5.5.0 stays an option for assembling our host-free FASTQ (see the [Roadmap](#roadmap-assembly-and-functional-profiling)). The bioRxiv API listed no published version of the taxprofiler preprint on 2026-10-26.
+- **Role:** we did not run either pipeline, since neither accepts POD5 nor removes duplicated read IDs, and taxprofiler starts from FASTQ files (plain-text read sequences with a quality score per base). We did borrow their interfaces and defaults: taxpasta tables for the Kraken2 output, a minimum read length of 1,000 bp, and host removal (nf-core's name for what we call host depletion; the two terms mean the same thing) by minimap2 alignment keeping only the unmapped reads. nf-core/mag 5.5.0 stays an option for assembling the host-free FASTQ (see the [Roadmap](#roadmap-assembly-and-functional-profiling)). The bioRxiv API listed no published version of the taxprofiler preprint on 2026-10-26.
 
 ### ONT EPI2ME workflows (consulted, not run)
 
 Oxford Nanopore Technologies. 2026. wf-basecalling v1.5.9 (released 2026-04-10) and wf-metagenomics v2.14.2 (released 2026-01-22) [software]. https://github.com/epi2me-labs/wf-basecalling/releases/tag/v1.5.9 and https://github.com/epi2me-labs/wf-metagenomics/releases/tag/v2.14.2
 
-- **Role:** ONT's own reference designs, read for structure and commands. wf-basecalling 1.5.9 uses dorado 1.4.0 and accepts a single modification model, so it cannot load our two modification models (`4mC_5mC` and `6mA`) together, and dorado 1.4.0 cannot run the HAC v6.0.0 alternative, which needs dorado 2.x. wf-metagenomics shows ONT's host-removal commands (minimap2 followed by `samtools view -f 4`) and runs Bracken on long reads with a short-read length table, which we chose not to do (see [Bracken](#bracken-not-run-in-v010)). Both GitHub release pages give the day and month of each release but not the year, so the year is our inference (for wf-metagenomics, from the release order).
+- **Role:** ONT's own reference designs, read for structure and commands. wf-basecalling 1.5.9 uses dorado 1.4.0 and accepts a single modification model, so it cannot load the two default modification models (`4mC_5mC` and `6mA`) together, and dorado 1.4.0 cannot run the v6 models, the default HAC v6.1.0 among them, which need dorado 2.x. wf-metagenomics shows ONT's host-removal commands (minimap2 followed by `samtools view -f 4`) and runs Bracken on long reads with a short-read length table, which we chose not to do (see [Bracken](#bracken-not-run-in-v010)). Both GitHub release pages give the day and month of each release but not the year, so the year is our inference (for wf-metagenomics, from the release order).
 
 ## Basecalling
 
@@ -79,19 +79,19 @@ Basecalling turns the raw electrical signal into DNA letters. It is the only ste
 
 ### Dorado
 
-Oxford Nanopore Technologies. 2026. Dorado, version 2.1.2 (released 2026-08-26) [software]. https://github.com/nanoporetech/dorado/releases/tag/v2.1.2. Dorado has no peer-reviewed paper, so we cite the release.
+Oxford Nanopore Technologies. 2026. Dorado, version 2.2.0 (released 2026-11-23) [software]. https://github.com/nanoporetech/dorado/releases/tag/v2.2.0. Dorado has no peer-reviewed paper, so we cite the release.
 
-- **Version used:** 2.1.2 (`dorado.sif`), installed from the ONT tarball https://cdn.oxfordnanoportal.com/software/analysis/dorado-2.1.2-linux-x64.tar.gz.
+- **Version used:** 2.2.0 (`dorado.sif`), installed from the ONT tarball https://cdn.oxfordnanoportal.com/software/analysis/dorado-2.2.0-linux-x64.tar.gz.
 - **License:** Oxford Nanopore Technologies PLC. Public License 1.0, which allows use for research purposes only and forbids a larger work that combines dorado with GPL-licensed code (https://github.com/nanoporetech/dorado/blob/master/LICENCE.txt). Hence dorado lives in its own image, apart from every GPL tool.
-- **Role:** basecalling (`dorado basecaller`, writing BAM to standard output; BAM, for Binary Alignment/Map, is a compressed file that holds each read with its base qualities and tags), per-batch read summaries (`dorado summary`), splitting reads by barcode (`dorado demux --no-classify`) and model download (`dorado download`). We pinned 2.1.2 because it fixes the summary barcode column (`barcode_arrangement` always read "unclassified" before) and the non-determinism of the HAC (high accuracy) v6.0.0 model. Dorado 2.0.0 raised the minimum CUDA version to 12.8 (CUDA is NVIDIA's GPU computing platform), so the driver on Atria has to be checked with `nvidia-smi` before the first run.
+- **Role:** basecalling (`dorado basecaller`, writing BAM to standard output; BAM, for Binary Alignment/Map, is a compressed file that holds each read with its base qualities and tags), per-batch read summaries (`dorado summary`), splitting reads by barcode (`dorado demux --no-classify`) and model download (`dorado download`). We pinned 2.2.0, the newest release, because it is the first with the HAC (high accuracy) v6.1.0 model and its modification models; it keeps the fixes of 2.1.2 to the summary barcode column (`barcode_arrangement` always read "unclassified" before) and to the non-determinism of HAC v6.0.0, and it fixes GPU out-of-memory errors when HAC runs with modification models. Dorado 2.0.0 raised the minimum CUDA version to 12.8 (CUDA is NVIDIA's GPU computing platform), so the NVIDIA driver of the machine has to be checked with `nvidia-smi` before the first run. Dorado 2.2.0 writes read-group IDs as `<MinKNOW run ID>_<model>_<barcode>` (without the barcode for unclassified reads); no step of the pipeline parses this ID.
 
 ### Dorado basecalling and modification models
 
 Oxford Nanopore Technologies. Dorado models list. https://software-docs.nanoporetech.com/dorado/latest/models/list/
 
-- **Version used (default):** `dna_r10.4.1_e8.2_400bps_sup@v5.2.0` with the modification models `4mC_5mC@v1` and `6mA@v1` (parameters `basecall_model` and `basecall_mods`).
-- **Alternative under evaluation:** `dna_r10.4.1_e8.2_400bps_hac@v6.0.0` with the same two modification models.
-- **Role:** SUP (super accuracy) and HAC are two model sizes; SUP is slower and more accurate per read, HAC is faster. For R10.4.1 chemistry (the pore version of our flow cells) at 5 kHz there is no SUP v6.0.0, so the newest SUP is v5.2.0 and the newest model overall is HAC v6.0.0. The modification models add methylation calls, 4mC and 5mC (4-methylcytosine and 5-methylcytosine) in one model and 6mA (N6-methyladenine) in the other, written as MM and ML tags on each read. We kept SUP v5.2.0 as the default because taxonomy, our primary aim, depends on read accuracy. HAC v6.0.0 is favored for bacterial 6mA and runs about 5x faster on an RTX A6000 (the GPU model of the Atria node) according to dorado's own batch-size benchmark table (without modification models; not verified for our setup). The 6mA concern rests on a single user report (dorado issue #1538, https://github.com/nanoporetech/dorado/issues/1538): with the v5.2.0 `6mA@v1` model, 0 of 1,846 EcoRI sites were called methylated, against about 99% with the v6.0.0 models. ONT has not answered that report, so we read it as a reason to compare both models on a few pilot POD5 files before deciding (still pending), not as evidence.
+- **Version used (default):** `dna_r10.4.1_e8.2_400bps_hac@v6.1.0` with the modification models `4mC_5mC@v1` and `6mA@v1` (parameters `basecall_model` and `basecall_mods`).
+- **Alternative:** `dna_r10.4.1_e8.2_400bps_sup@v5.2.0` with the same two modification models, at a higher GPU cost.
+- **Role:** SUP (super accuracy) and HAC are two model sizes; SUP is slower and more accurate per read, HAC is faster. For R10.4.1 chemistry (the pore version the models are trained for) at 5 kHz there is no SUP v6, so the newest SUP is v5.2.0 and the newest model overall is HAC v6.1.0, which Dorado 2.2.0 added, together with a bacterial polishing model, for "improved basecalling of bacterial isolates with atypical modifications" (release notes, without figures). The modification models add methylation calls, 4mC and 5mC (4-methylcytosine and 5-methylcytosine) in one model and 6mA (N6-methyladenine) in the other, written as MM and ML tags on each read. HAC v6.1.0 is the default because it is the model ONT released for bacterial DNA and because it runs about 6.7 times faster than SUP v5.2.0 on an RTX A6000 according to Dorado 2.2.0's batch-size benchmark table (without modification models). On real data, one batch of 100 POD5 files (5.85 GB) from an R10.4.1 rapid barcoding run was basecalled by HAC v6.1.0 with both modification models at 6.77 × 10^7 signal samples per second on one NVIDIA RTX 5090, about 17 s of GPU per GB of POD5, using 24.6 GB of GPU memory. SUP v5.2.0 remains the option for higher per-read accuracy, which taxonomic assignment depends on; we found no comparison of per-read accuracy between the two models on metagenomic reads, so what HAC costs in taxonomic accuracy has not been measured. The 6mA concern rests on a single user report (dorado issue #1538, https://github.com/nanoporetech/dorado/issues/1538): with the v5.2.0 `6mA@v1` model, 0 of 1,846 EcoRI sites were called methylated, against about 99% with the v6.0.0 models. ONT had not answered that report when we read it, so we take it as consistent with the choice of a v6 model, not as evidence.
 
 ### POD5 file format
 
@@ -102,7 +102,7 @@ Oxford Nanopore Technologies. POD5 file format [software and specification]. htt
 
 ## Read processing and host depletion
 
-After basecalling, the `preprocessing` step merges the batches of each sample, removes duplicated reads, records read statistics, removes human (host) reads and filters reads by length and quality. Host depletion serves two goals that pull in different directions. For the abundance tables a human read is only noise, so specificity matters most: we do not want to throw away bacterial reads. For privacy, every human read is personal genetic data under Brazil's LGPD (Lei Geral de Proteção de Dados, the General Data Protection Law) and the terms approved by the research ethics committee (CEP, Comitê de Ética em Pesquisa), so sensitivity matters most. In the July 2026 pilot, host depletion against CHM13v2.0 (the complete human genome assembly cited below) removed about 0.04% of reads, which caps the overall loss of bacterial reads at about 0.04% even if every removed read were bacterial. The removed reads could still be concentrated in a few taxa, which we have not checked yet, and for privacy every remaining human read still counts. On Atria, the four processes that write reads before the human ones are taken out (basecalling, demultiplexing, merging and host depletion itself) make their files readable by their owner only (`umask 077` in the `atria` profile, which also reaches the published files, since that profile publishes hard links by default); whether the lab group may read them is part of the same pending CEP/LGPD decision.
+After basecalling, the `preprocessing` step merges the batches of each sample, removes duplicated reads, records read statistics, removes human (host) reads and filters reads by length and quality. Host depletion serves two goals that pull in different directions. For the abundance tables a human read is only noise, so specificity matters most: we do not want to throw away bacterial reads. For privacy, every human read is personal genetic data under data protection laws (for example the GDPR in the European Union or the LGPD in Brazil) and under the terms of each study's ethics approval, so sensitivity matters most. The share of reads removed as host, reported per sample as `host_pct`, caps the overall loss of bacterial reads at that share even if every removed read were bacterial, although the removed reads could still be concentrated in a few taxa, and for privacy every remaining human read still counts. With `restrict_host_reads` set to `true` (the default, in every profile), the four processes that write reads before the human ones are taken out (basecalling, demultiplexing, merging and host depletion itself) make their files readable by their owner only (`umask 077`), and with `publish_mode = "link"`, the default of the `slurm` profile, the published hard links keep that mode; who else may read them follows the ethics approval of the study (see [Data protection](../README.md#data-protection)).
 
 ### samtools
 
@@ -155,12 +155,12 @@ Constantinides B, Lees J, Crook DW. 2025. Deacon: fast sequence filtering and co
 
 - **Version used:** 0.18.0 (`preprocessing.sif`), optional; index `panhuman-1` for human or `panmouse-1` for mouse (parameter `host_deacon_name`, unset by default). Releases 0.19.0 (2026-10-21) and 0.19.1 (2026-10-26) were too recent to pin.
 - **Source:** https://github.com/bede/deacon (release: https://github.com/bede/deacon/releases/tag/0.18.0); indexes `panhuman-1` (https://zenodo.org/records/17288185) and `panmouse-1` (https://zenodo.org/records/17699167).
-- **Role:** an optional second host-depletion pass after Hostile, for privacy. In plain terms, Deacon breaks each read into short DNA words and removes the read when enough of those words also occur in a human pangenome (a reference built from many people). Technically, it compares k31/w15 minimizers (a sample of the 31-letter words, one chosen in each window of 15 consecutive words) and, at Deacon's defaults, which the pipeline does not override (`-a 2`, `-r 0.01`), removes a read when it shares at least 2 minimizers and at least 1% of its minimizers with the index; both conditions must hold. When the pass runs, its summary (`<sample_id>.deacon.json`) is published next to the Hostile report in `preprocessing/host_depletion/`. Whether to switch it on, and whether host-containing BAMs may be kept at all, is a CEP/LGPD decision that is still pending.
+- **Role:** an optional second host-depletion pass after Hostile, for privacy. In plain terms, Deacon breaks each read into short DNA words and removes the read when enough of those words also occur in a human pangenome (a reference built from many people). Technically, it compares k31/w15 minimizers (a sample of the 31-letter words, one chosen in each window of 15 consecutive words) and, at Deacon's defaults, which the pipeline does not override (`-a 2`, `-r 0.01`), removes a read when it shares at least 2 minimizers and at least 1% of its minimizers with the index; both conditions must hold. When the pass runs, its summary (`<sample_id>.deacon.json`) is published next to the Hostile report in `preprocessing/host_depletion/`. Whether to switch it on, and whether host-containing BAMs may be kept at all, is a choice for each study under its ethics approval and the data protection law that applies.
 - **Evidence:** in the preprint (simulated ONT reads), Deacon `panhuman-1` and Hostile missed human reads at similar rates (median false-negative rate 4e-5 vs 5e-5, that is 0.004% vs 0.005%), while Deacon removed fewer bacterial reads (false-positive rate 1e-4 vs 2e-3, that is 0.01% vs 0.2%). The bacterial gap is partly built in, because `panhuman-1` had bacterial minimizers subtracted and was then tested on those same genomes, against an unmasked Hostile index. The bioRxiv API listed no published version on 2026-10-26.
 
 ### Host reference genomes
 
-The host indexes come from the references below. We cite them because a reader of the Methods needs to know what "human" and "mouse" meant in our depletion step.
+The host indexes come from the references below, cited because a reader of the Methods needs to know what "human" and "mouse" meant in the depletion step.
 
 Nurk S, Koren S, Rhie A, Rautiainen M, Bzikadze AV, Mikheenko A, et al. 2022. The complete sequence of a human genome. *Science* 376(6588):44-53. https://doi.org/10.1126/science.abj6987
 
@@ -176,7 +176,7 @@ Sichtig H, Minogue T, Yan Y, Stefan C, Hall A, Tallon L, et al. 2019. FDA-ARGOS 
 
 Liao WW, Asri M, Ebler J, Doerr D, Haukness M, Hickey G, et al. 2023. A draft human pangenome reference. *Nature* 617(7960):312-324. https://doi.org/10.1038/s41586-023-05896-x
 
-- **Used as:** the Human Pangenome Reference Consortium (HPRC) year 1 assemblies, which Deacon `panhuman-1` combines with CHM13v2.0 and GRCh38.p14 (the previous standard human reference), minus FDA-ARGOS bacterial and RefSeq viral sequence (RefSeq is the curated reference sequence collection of the US National Center for Biotechnology Information, NCBI). A pangenome adds haplotypes from many people, which may matter for an admixed Brazilian cohort.
+- **Used as:** the Human Pangenome Reference Consortium (HPRC) year 1 assemblies, which Deacon `panhuman-1` combines with CHM13v2.0 and GRCh38.p14 (the previous standard human reference), minus FDA-ARGOS bacterial and RefSeq viral sequence (RefSeq is the curated reference sequence collection of the US National Center for Biotechnology Information, NCBI). A pangenome adds haplotypes from many people, which may matter for cohorts of admixed or non-European ancestry.
 
 Mouse and cell-culture genomes, cited by accession (no paper):
 
@@ -187,7 +187,7 @@ Mouse and cell-culture genomes, cited by accession (no paper):
 
 ## Taxonomic profiling and databases
 
-Profiling answers the main question of the study: which bacteria are in each sample, and how many reads each one has. We run two tools that work differently on purpose. Kraken2 gives the counts, and sylph gives an independent estimate from a different algorithm and a different set of reference genomes, under the same taxonomy release. When the two agree on a species, the call is less likely to be an artifact of one method. Both tools read the clean FASTQ of the samples listed in `read_accounting.tsv`, the table that the latest `preprocessing` launch for the same `run_id` wrote, and skip, with a warning, any sample left with 0 clean reads; a sample with clean reads but no clean FASTQ stops the step with an error. Files of samples missing from that table (a sample renamed in the samplesheet, or leftovers of an older run) are ignored, with a warning that names them.
+Profiling answers the main question of a microbiome study, namely which bacteria are in each sample and how many reads each one has, with two tools that work differently on purpose. Kraken2 gives the counts, and sylph gives an independent estimate from a different algorithm and a different set of reference genomes, under the same taxonomy release. When the two agree on a species, the call is less likely to be an artifact of one method. Both tools read the clean FASTQ of the samples listed in `read_accounting.tsv`, the table that the latest `preprocessing` launch for the same `run_id` wrote, and skip, with a warning, any sample left with 0 clean reads; a sample with clean reads but no clean FASTQ stops the step with an error. Files of samples missing from that table (a sample renamed in the samplesheet, or leftovers of an older run) are ignored, with a warning that names them.
 
 ### Kraken2
 
@@ -195,15 +195,15 @@ Wood DE, Lu J, Langmead B. 2019. Improved metagenomic analysis with Kraken 2. *G
 
 - **Version used:** 2.17.2 (`profiling.sif`), GitHub release of 2026-09-23 (https://github.com/DerrickWood/kraken2/releases/tag/2.17.2). We avoid v2.18.0-RC1 (2026-10-20), a release candidate that GitHub nonetheless labels as the latest release.
 - **Source:** https://github.com/DerrickWood/kraken2
-- **Role:** the primary source of read counts. In plain terms, Kraken2 cuts each read into short DNA words (k-mers; k = 35 with minimizer length 31 in the gut databases described below) and assigns the read to the most specific taxon those words support. Technically, it is an exact-match k-mer classifier, run at its defaults `--confidence 0.0` and `--minimum-hit-groups 2` (parameters `kraken2_confidence` and `kraken2_min_hit_groups`), writing a report per sample plus a per-read table (status, read_id, taxid, length; a taxid is the numeric identifier of a taxon in the database). Species counts are the reads assigned directly at species (species are the tips of the tree in this database), and family counts are the reads assigned at or below each family. We found no published calibration of the confidence value for R10.4.1 reads (the published optima come from short-read simulations), and the published abundance filters were derived at 0.0, so we keep the default until a mock community (a mixture of known species) can be sequenced and used to calibrate it.
+- **Role:** the primary source of read counts. In plain terms, Kraken2 cuts each read into short DNA words (k-mers; k = 35 with minimizer length 31 in the gut databases described below) and assigns the read to the most specific taxon those words support. Technically, it is an exact-match k-mer classifier, run at its defaults `--confidence 0.0` and `--minimum-hit-groups 2` (parameters `kraken2_confidence` and `kraken2_min_hit_groups`), writing a report per sample plus a per-read table (status, read_id, taxid, length; a taxid is the numeric identifier of a taxon in the database). Species counts are the reads assigned directly at species (species are the tips of the tree in this database), and family counts are the reads assigned at or below each family. We found no published calibration of the confidence value for R10.4.1 reads (the published optima come from short-read simulations), and the published abundance filters were derived at 0.0, so the default stays unless a study sequences a mock community (a mixture of known species) and negative controls and uses them to calibrate it.
 
 ### UHGG (Unified Human Gastrointestinal Genome catalog)
 
 Almeida A, Nayfach S, Boland M, Strozzi F, Beracochea M, Shi ZJ, et al. 2021. A unified catalog of 204,938 reference genomes from the human gut microbiome. *Nature Biotechnology* 39(1):105-114 (published online 2020-07-20). https://doi.org/10.1038/s41587-020-0603-3
 
-- **Version used:** MGnify human-gut v3.0 Kraken2 database (`kraken2_db_human-gut_v3.0`, catalog name `human-gut_v3.0`) as the default; v2.0.2 (`kraken2_db_uhgg_v2.0.2`, catalog name `human-gut_v2.0.2`) is kept in the catalog for continuity with the July 2026 pilot. The choice between them is still pending. The Kraken2 version that built the v3.0 database is not stated by MGnify (not verified).
+- **Version used:** MGnify human-gut v3.0 Kraken2 database (`kraken2_db_human-gut_v3.0`, catalog name `human-gut_v3.0`) as the default; v2.0.2 (`kraken2_db_uhgg_v2.0.2`, catalog name `human-gut_v2.0.2`) is kept in the catalog for continuity with analyses that used it. The Kraken2 version that built the v3.0 database is not stated by MGnify (not verified).
 - **Source:** v3.0 README https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/human-gut/v3.0/README_v3.0.txt; v3.0 known issues https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/human-gut/v3.0/known_issues.txt; v2.0.2 README https://ftp.ebi.ac.uk/pub/databases/metagenomics/mgnify_genomes/human-gut/v2.0.2/README_v2.0.2.txt
-- **Role:** UHGG, distributed by MGnify (the microbiome resource of the European Bioinformatics Institute), is the reference set behind our Kraken2 counts. Version 3.0 holds 286,621 genomes in 6,461 species clusters and uses names from GTDB (Genome Taxonomy Database) release r232, while v2.0.2 uses GTDB r202. The Almeida 2021 paper describes the first release; v3.0 has no paper of its own, so we cite the paper, the MGnify Genomes resource below and the FTP release. In the July pilot, Kraken2 classified 81 to 82% of reads with UHGG (most likely v2.0.2) against 22 to 23% with the general PlusPF-16 database, which is the main reason a gut-specific catalog is the default. Version 3.0 is a soft release with no published checksums, so we freeze our snapshot through the sha256 values in `db_manifest`. MGnify's `known_issues.txt` lists five Blastocystis genomes wrongly placed in Archaea, which reach the Kraken2 taxonomy as 3 lineages. Our own reading of the database taxonomy found two more problems: the index resolves 6,348 species names rather than 6,461 clusters, and the gut *E. coli* cluster is named ECMA0423 sp047199055. All three are described under [Known issues in `databases.md`](databases.md#known-issues).
+- **Role:** UHGG, distributed by MGnify (the microbiome resource of the European Bioinformatics Institute), is the reference set behind the default Kraken2 counts. Version 3.0 holds 286,621 genomes in 6,461 species clusters and uses names from GTDB (Genome Taxonomy Database) release r232, while v2.0.2 uses GTDB r202. The Almeida 2021 paper describes the first release; v3.0 has no paper of its own, so we cite the paper, the MGnify Genomes resource below and the FTP release. The HumGut paper ([Hiseni et al. 2021](#hiseni-et-al-2021-humgut)) reported that a UHGG-based Kraken2 database classified on average 86% of the reads of gut metagenomes against 44% for the standard Kraken2 database (2021 builds), which is the main reason a gut-specific catalog is the default, although a higher classified fraction is not by itself a higher accuracy. Version 3.0 is a soft release with no published checksums, so the sha256 values in `db_manifest` freeze the downloaded snapshot. MGnify's `known_issues.txt` lists five Blastocystis genomes wrongly placed in Archaea, which reach the Kraken2 taxonomy as 3 lineages. Our own reading of the database taxonomy found two more problems: the index resolves 6,348 species names rather than 6,461 clusters, and the gut *E. coli* cluster is named ECMA0423 sp047199055. All three are described under [Known issues in `databases.md`](databases.md#known-issues).
 
 ### MGnify Genomes
 
@@ -218,7 +218,7 @@ Parks DH, Chuvochina M, Rinke C, Mussig AJ, Chaumeil PA, Hugenholtz P. 2022. GTD
 
 - **Version used:** release R232 (released 2026-04-15; 901,341 genomes in 199,923 species clusters), reached through UHGG v3.0 (Kraken2), the sylph database and the sylph-tax metadata.
 - **Source:** https://data.gtdb.ecogenomic.org/releases/latest/RELEASE_NOTES.txt
-- **Role:** GTDB supplies the names. For human stool, keeping one release from end to end lets most Kraken2 and sylph names join. A few species need a synonym table, such as the gut *E. coli* cluster, ECMA0423 sp047199055, which v0.1.0 does not ship yet. Mouse stool breaks the rule, because mouse-gut v1.0 predates r232. GTDB and the NCBI taxonomy place some gut genera in different families (for example, *Prevotella* sits in Bacteroidaceae in GTDB and in Prevotellaceae in NCBI), so any comparison with NCBI-based literature needs a crosswalk between the two.
+- **Role:** GTDB supplies the names, and for human stool, keeping one release from end to end lets most Kraken2 and sylph names join. A few species need a synonym table, such as the gut *E. coli* cluster, ECMA0423 sp047199055, which v0.1.0 does not ship yet. Mouse stool breaks the rule, because mouse-gut v1.0 predates r232. GTDB and the NCBI taxonomy place some gut genera in different families (for example, *Prevotella* sits in Bacteroidaceae in GTDB and in Prevotellaceae in NCBI), so any comparison with NCBI-based literature needs a crosswalk between the two.
 
 ### Kraken2 PlusPF-16 index (cell-culture screening)
 
@@ -255,20 +255,20 @@ sylph-tax. 2026. Version 1.9.2 (released 2026-09-18) [software]. https://github.
 Lu J, Breitwieser FP, Thielen P, Salzberg SL. 2017. Bracken: estimating species abundance in metagenomics data. *PeerJ Computer Science* 3:e104. https://doi.org/10.7717/peerj-cs.104
 
 - **Version used:** none. Source: https://github.com/jenniferlu717/Bracken
-- **Role:** cited because the docs explain why we left it out. Bracken moves reads that Kraken2 assigned above species down to species, using a table built for one read length. MGnify ships those tables only for 50 to 250 bp reads, against a read N50 of about 3.7 kb in our pilot flow cell (half of all sequenced bases sit in reads at least that long); nf-core/taxprofiler 2.0.1 skips Bracken on ONT reads; Van Uffelen 2024 found no gain from it; and the Melon paper found its abundances unreliable when read lengths vary. A custom long-read table remains a possible sensitivity analysis for a later version.
+- **Role:** cited because the docs explain why we left it out. Bracken moves reads that Kraken2 assigned above species down to species, using a table built for one read length. MGnify ships those tables only for 50 to 250 bp reads, far shorter than nanopore reads; nf-core/taxprofiler 2.0.1 skips Bracken on ONT reads; Van Uffelen 2024 found no gain from it; and the Melon paper found its abundances unreliable when read lengths vary. A custom long-read table remains a possible sensitivity analysis for a later version.
 
 ## Benchmarks and evidence
 
-The studies below support specific numbers in the pipeline: a threshold, a default or a choice of tool. For each one we give the number we use and the limit of the evidence, since most benchmarks used older chemistry, mock communities (mixtures of known species) or short reads, not R10.4.1 reads of stool. We found no peer-reviewed benchmark comparing Kraken2 with UHGG, sylph and Melon on R10.4.1 reads of a gut mock community, so these numbers are the best available guide rather than a calibration of our own data.
+The studies below support specific numbers in the pipeline: a threshold, a default or a choice of tool. For each one we give the number we use and the limit of the evidence, since most benchmarks used older chemistry, mock communities (mixtures of known species) or short reads, not R10.4.1 reads of stool. We found no peer-reviewed benchmark comparing Kraken2 with UHGG, sylph and Melon on R10.4.1 reads of a gut mock community, so these numbers are the best available guide rather than a calibration of any study's own data.
 
-Two terms recur. Precision is the share of reported species that are truly present; recall is the share of truly present species that are reported. Both run from 0 to 1, and higher is better.
+Two terms recur in the findings below: precision is the share of reported species that are truly present, and recall is the share of truly present species that are reported. Both run from 0 to 1, and higher is better.
 
 ### Portik et al. 2022
 
 Portik DM, Brown CT, Pierce-Ward NT. 2022. Evaluation of taxonomic classification and profiling methods for long-read shotgun metagenomic sequencing datasets. *BMC Bioinformatics* 23:541. https://doi.org/10.1186/s12859-022-05103-0
 
 - **Supports:** the low-abundance filter applied in R, and filtering out short reads. Portik recommends 2 kb; we keep 1,000 bp, following Van Uffelen 2024 and nf-core, and treat 2 kb as a possible sensitivity analysis.
-- **What it showed:** on ONT R10.3 reads of the ZymoBIOMICS D6300 mock, at a 0.001% abundance threshold, Kraken2 reached precision 0.06 and recall 1.00. In other words, it found every species in the mock, but only about 6 in 100 reported species were real. A 0.1% filter cut the false positives of short-read methods to about 10 or fewer, a 1% filter dropped recall below 0.6 in staggered communities, and the authors recommend removing reads shorter than 2 kb.
+- **Findings:** on ONT R10.3 reads of the ZymoBIOMICS D6300 mock, at a 0.001% abundance threshold, Kraken2 reached precision 0.06 and recall 1.00. In other words, it found every species in the mock, but only about 6 in 100 reported species were real. A 0.1% filter cut the false positives of short-read methods to about 10 or fewer, a 1% filter dropped recall below 0.6 in staggered communities, and the authors recommend removing reads shorter than 2 kb.
 - **Limit:** R10.3 chemistry and a mock community, not R10.4.1 stool.
 
 ### Van Uffelen et al. 2024
@@ -276,7 +276,7 @@ Portik DM, Brown CT, Pierce-Ward NT. 2022. Evaluation of taxonomic classificatio
 Van Uffelen A, Posadas A, Roosens NHC, Marchal K, De Keersmaecker SCJ, Vanneste K. 2024. Benchmarking bacterial taxonomic classification using nanopore metagenomics data of several mock communities. *Scientific Data* 11:864. https://doi.org/10.1038/s41597-024-03672-8
 
 - **Supports:** the primary abundance filter (a taxon is set to zero in a sample when it is below 0.05% of that sample's classified reads or below 10 reads; applied in R, while the pipeline keeps the raw tables), the 1,000 bp minimum length, and leaving Bracken out. The 0.05% comes from this paper. The 10-read floor is our choice and mirrors Bracken's default threshold (`-t 10`).
-- **What it showed:** across nine R9 datasets and one R10 dataset (reads over 1,000 bp and mean quality over 7, default parameters), Kraken2 had a median species-level precision of 0.018. The authors recommend a 0.05% abundance filter for DNA-to-DNA classifiers, and Bracken changed neither precision, recall nor F1 (a combined score of the two).
+- **Findings:** across nine R9 datasets and one R10 dataset (reads over 1,000 bp and mean quality over 7, default parameters), Kraken2 had a median species-level precision of 0.018. The authors recommend a 0.05% abundance filter for DNA-to-DNA classifiers, and Bracken changed neither precision, recall nor F1 (a combined score of the two).
 - **Limit:** the only R10 dataset is the Zymo D6322 mock, not the D6331 gut standard.
 
 ### Marić et al. 2024
@@ -284,7 +284,7 @@ Van Uffelen A, Posadas A, Roosens NHC, Marchal K, De Keersmaecker SCJ, Vanneste 
 Marić J, Križanović K, Riondet S, Nagarajan N, Šikić M. 2024. Comparative analysis of metagenomic classifiers for long-read sequencing datasets. *BMC Bioinformatics* 25:15. https://doi.org/10.1186/s12859-024-05634-8
 
 - **Supports:** a moderate length cut instead of keeping only the longest reads, and keeping read length in the per-read Kraken2 table, so that bases per taxon can be computed later.
-- **What it showed:** every long-read classifier tested except CLARK-S reported organisms that were absent. Keeping only the longest reads lowered accuracy, because read-length distributions differ between organisms, and for ONT data, weighting by read length (bases instead of reads) improved abundance accuracy.
+- **Findings:** every long-read classifier tested except CLARK-S reported organisms that were absent. Keeping only the longest reads lowered accuracy, because read-length distributions differ between organisms, and for ONT data, weighting by read length (bases instead of reads) improved abundance accuracy.
 - **Limit:** the length-weighting gain came from an older ONT chemistry.
 
 ### Chen et al. 2024 (Melon)
@@ -292,14 +292,14 @@ Marić J, Križanović K, Riondet S, Nagarajan N, Šikić M. 2024. Comparative a
 Chen X, Yin X, Shi X, Yan W, Yang Y, Liu L, Zhang T. 2024. Melon: metagenomic long-read-based taxonomic identification and quantification using marker genes. *Genome Biology* 25:226. https://doi.org/10.1186/s13059-024-03363-y
 
 - **Supports:** leaving Bracken out. Melon itself is not run in v0.1.0.
-- **What it showed:** on nanopore mock communities (D6300 and D6331, with one sample at R10.4.1), Kraken had the highest recall and the lowest precision, and Bracken's relative abundances were unreliable, which the authors attribute to its assumption that all reads have the same length. Melon reports genome copies per species, not read counts, so it could only ever be a third check next to Kraken2 and sylph.
+- **Findings:** on nanopore mock communities (D6300 and D6331, with one sample at R10.4.1), Kraken had the highest recall and the lowest precision, and Bracken's relative abundances were unreliable, which the authors attribute to its assumption that all reads have the same length. Melon reports genome copies per species, not read counts, so it could only ever be a third check next to Kraken2 and sylph.
 
 ### Hall and Coin 2024
 
 Hall MB, Coin LJM. 2024. Pangenome databases improve host removal and mycobacteria classification from clinical metagenomic data. *GigaScience* 13:giae010. https://doi.org/10.1093/gigascience/giae010
 
 - **Supports:** Hostile (minimap2) for host depletion.
-- **What it showed:** on ONT data, with test human genomes absent from every database, Hostile and minimap2 were the most accurate host-depletion tools (Youden index 0.984 each), and a Kraken2 database built from the human pangenome reached 0.979 with less memory. The Youden index is sensitivity plus specificity minus 1, so 1 means every human read removed and no other read lost, while 0 means no better than chance.
+- **Findings:** on ONT data, with test human genomes absent from every database, Hostile and minimap2 were the most accurate host-depletion tools (Youden index 0.984 each), and a Kraken2 database built from the human pangenome reached 0.979 with less memory. The Youden index is sensitivity plus specificity minus 1, so 1 means every human read removed and no other read lost, while 0 means no better than chance.
 - **Limit:** the authors' own headline favors the Kraken2 pangenome database for its balance of accuracy and computing cost; our choice weighs accuracy first.
 
 ### Forbes et al. 2025
@@ -307,27 +307,35 @@ Hall MB, Coin LJM. 2024. Pangenome databases improve host removal and mycobacter
 Forbes M, Ng DYK, Boggan RM, Frick-Kretschmer A, Durham J, Lorenz O, et al. 2025. Benchmarking of human read removal strategies for viral and microbial metagenomics. *Cell Reports Methods* 5(11):101218. https://doi.org/10.1016/j.crmeth.2025.101218
 
 - **Supports:** T2T-CHM13 as the human reference rather than GRCh38.
-- **What it showed:** T2T-CHM13 removed human reads better than GRCh38.
+- **Findings:** T2T-CHM13 removed human reads better than GRCh38.
 - **Limit:** short reads, Bowtie2 in high-sensitivity mode and viral data, so it supports the reference choice more than the method.
+
+### Hiseni et al. 2021 (HumGut)
+
+Hiseni P, Rudi K, Wilson RC, Hegge FT, Snipen L. 2021. HumGut: a comprehensive human gut prokaryotic genomes collection filtered by metagenome data. *Microbiome* 9:165. https://doi.org/10.1186/s40168-021-01114-w
+
+- **Supports:** a gut-specific genome collection (UHGG) as the default Kraken2 database for human stool, instead of a general database such as Kraken2 Standard or PlusPF.
+- **Findings:** with Kraken2, a UHGG-based database classified on average 86% of the reads of a gut metagenome, against 44% for the standard Kraken2 database (2021 builds of both); the paper's own collection, HumGut, classified 94.5%.
+- **Limit:** a higher classified fraction is not by itself a higher accuracy, and the comparison used 2021 builds, not UHGG v3.0. HumGut is not in the catalog of this pipeline.
 
 ### Wright et al. 2023
 
 Wright RJ, Comeau AM, Langille MGI. 2023. From defaults to databases: parameter and database choice dramatically impact the performance of metagenomic taxonomic classification tools. *Microbial Genomics* 9(3) (article number not returned by Crossref). https://doi.org/10.1099/mgen.0.000949
 
-- **Supports:** keeping Kraken2 `--confidence` at 0.0 until we can calibrate it ourselves.
-- **What it showed:** parameter and database choices, including the Kraken2 confidence threshold, changed classification performance markedly.
-- **Limit:** RefSeq Complete V205 with mostly short-read data; the Nanopore samples were excluded, so its optimal confidence values do not transfer to our reads.
+- **Supports:** keeping Kraken2 `--confidence` at 0.0 until a study can calibrate it on its own data.
+- **Findings:** parameter and database choices, including the Kraken2 confidence threshold, changed classification performance markedly.
+- **Limit:** RefSeq Complete V205 with mostly short-read data; the Nanopore samples were excluded, so its optimal confidence values do not transfer to nanopore reads.
 
 ### McLaren, Willis and Callahan 2019
 
 McLaren MR, Willis AD, Callahan BJ. 2019. Consistent and correctable bias in metagenomic sequencing experiments. *eLife* 8:e46923. https://doi.org/10.7554/eLife.46923
 
 - **Supports:** species as the primary level for differential abundance, with family-level results treated as descriptive or as a sensitivity analysis.
-- **What it showed:** each taxon is measured with its own multiplicative bias (from DNA extraction, genome size and similar steps), and that bias is consistent across samples. Hence the fold-change in the ratio between two taxa across samples is unaffected by bias, while a sum of taxa, such as a family total, is not. The authors also note that bias may vary with the sample matrix.
+- **Findings:** each taxon is measured with its own multiplicative bias (from DNA extraction, genome size and similar steps), and that bias is consistent across samples. Hence the fold-change in the ratio between two taxa across samples is unaffected by bias, while a sum of taxa, such as a family total, is not. The authors also note that bias may vary with the sample matrix.
 
 ## Downstream statistics (R, outside the pipeline)
 
-The pipeline stops at count tables. The statistics below run in R on those tables, and we list them because the outputs were shaped for them: raw integer counts, read counts per sample, and a `run_id` column (one library loading on one flow cell) that serves as the flow-cell block. The versions are the ones we plan to use with Bioconductor 3.23 (Bioconductor 3.24 is scheduled for 2026-11-25), not versions the pipeline runs. The full plan is in [`downstream_analysis.md`](downstream_analysis.md).
+The pipeline stops at count tables, and the statistics below run in R on those tables; we list them because the outputs were shaped for them: raw integer counts, read counts per sample, and a `run_id` column (one run, a library loading or a flow cell with its reloads merged) that serves as the flow-cell block. The versions are the ones we plan to use with Bioconductor 3.23 (Bioconductor 3.24 is scheduled for 2026-11-25), not versions the pipeline runs. The full plan is in [`downstream_analysis.md`](downstream_analysis.md).
 
 ### mia and TreeSummarizedExperiment
 
@@ -350,7 +358,7 @@ Oksanen J, Simpson GL, Blanchet FG, Kindt R, Legendre P, Minchin PR, et al. 2026
 Lin H, Peddada SD. 2024. Multigroup analysis of compositions of microbiomes with covariate adjustments and repeated measures. *Nature Methods* 21(1):83-91 (published online 2023-12-29). https://doi.org/10.1038/s41592-023-02092-7
 
 - **Version planned:** ANCOMBC 2.14.0 (Bioconductor 3.23). https://bioconductor.org/packages/release/bioc/html/ANCOMBC.html
-- **Role:** one of the differential abundance (DA) methods in our consensus. In plain terms, it compares each species between patients and controls after estimating how much each sample's sequencing over- or under-represents its community. Technically, it fits bias-corrected linear models to raw counts, with a prevalence cut of 0.1 (taxa present in fewer than 10% of samples are not tested) and a random intercept for flow cell, `(1|flow_cell)` (a term that lets each flow cell have its own baseline level). Its manual recommends low taxonomic levels, because estimating the sampling fractions needs many taxa, so family-level results call for caution.
+- **Role:** one of the differential abundance (DA) methods in our consensus. In plain terms, it compares each species between groups (for example cases and controls) after estimating how much each sample's sequencing over- or under-represents its community. Technically, it fits bias-corrected linear models to raw counts, with a prevalence cut of 0.1 (taxa present in fewer than 10% of samples are not tested) and a random intercept for flow cell, `(1|flow_cell)` (a term that lets each flow cell have its own baseline level). Its manual recommends low taxonomic levels, because estimating the sampling fractions needs many taxa, so family-level results call for caution.
 
 ### MaAsLin 3
 
@@ -373,7 +381,7 @@ Zhou H, He K, Chen J, Zhang X. 2022. LinDA: linear models for differential abund
 Nearing JT, Douglas GM, Hayes MG, MacDonald J, Desai DK, Allward N, et al. 2022. Microbiome differential abundance methods produce different results across 38 datasets. *Nature Communications* 13:342. https://doi.org/10.1038/s41467-022-28034-z
 
 - **Supports:** a consensus across DA methods instead of a single method.
-- **What it showed:** 14 DA methods gave very different results across 38 datasets; ALDEx2 and ANCOM-II were the most consistent, and the authors recommend a consensus approach.
+- **Findings:** 14 DA methods gave very different results across 38 datasets; ALDEx2 and ANCOM-II were the most consistent, and the authors recommend a consensus approach.
 - **Limit:** all 38 datasets were 16S amplicon data (sequencing of one bacterial marker gene rather than all DNA), and the method found consistent was ANCOM-II, not ANCOM-BC2.
 
 ### Pelto et al. 2025
@@ -381,14 +389,14 @@ Nearing JT, Douglas GM, Hayes MG, MacDonald J, Desai DK, Allward N, et al. 2022.
 Pelto J, Auranen K, Kujala JV, Lahti L. 2025. Elementary methods provide more replicable results in microbial differential abundance analysis. *Briefings in Bioinformatics* 26(2):bbaf130. https://doi.org/10.1093/bib/bbaf130
 
 - **Supports:** adding a simple test to the consensus as a check.
-- **What it showed:** across 53 datasets (16S or shotgun), elementary methods (a Wilcoxon test or linear regression on relative abundances, or logistic regression on presence and absence) gave the most replicable results.
+- **Findings:** across 53 datasets (16S or shotgun), elementary methods (a Wilcoxon test or linear regression on relative abundances, or logistic regression on presence and absence) gave the most replicable results.
 
 ### Schloss 2024
 
 Schloss PD. 2024. Rarefaction is currently the best approach to control for uneven sequencing effort in amplicon sequence analyses. *mSphere* 9(2):e00354-23. https://doi.org/10.1128/msphere.00354-23
 
 - **Supports:** alpha diversity by repeated rarefaction.
-- **What it showed:** in plain terms, rarefaction randomly subsamples every sample down to the same number of reads, many times over, so that a deeper sample does not look more diverse only because it was sequenced more. Schloss found it the only method that controlled uneven sequencing effort for common alpha and beta diversity metrics, especially when depth differs between groups. This matters here because depth varied 4.7x between samples (0.95 to 4.45 Gb) in our pilot flow cell.
+- **Findings:** in plain terms, rarefaction randomly subsamples every sample down to the same number of reads, many times over, so that a deeper sample does not look more diverse only because it was sequenced more. Schloss found it the only method that controlled uneven sequencing effort for common alpha and beta diversity metrics, especially when depth differs between groups. This matters for nanopore runs, because barcoded samples that share a flow cell can receive very different numbers of reads.
 - **Limit:** 12 amplicon datasets; untested on ONT shotgun counts.
 
 ### Nygaard, Rødland and Hovig 2016
@@ -396,7 +404,7 @@ Schloss PD. 2024. Rarefaction is currently the best approach to control for unev
 Nygaard V, Rødland EA, Hovig E. 2016. Methods that remove batch effects while retaining group differences may lead to exaggerated confidence in downstream analyses. *Biostatistics* 17(1):29-39 (published online 2015-08-13). https://doi.org/10.1093/biostatistics/kxv027
 
 - **Supports:** modeling flow cell as a block instead of batch-correcting the counts.
-- **What it showed:** batch-removal methods that keep group differences can inflate confidence when groups are unbalanced across batches. Each of our flow cells holds 4 patients and 4 controls, so group and flow cell are balanced, and a flow-cell covariate or random intercept (a per-flow-cell baseline) keeps the uncertainty honest.
+- **Findings:** batch-removal methods that keep group differences can inflate confidence when groups are unbalanced across batches. When groups are only partly balanced across flow cells, the warning applies to removing the batch before testing, while a flow-cell covariate or random intercept (a per-flow-cell baseline), which the primary analysis in [`downstream_analysis.md`](downstream_analysis.md) uses, keeps the uncertainty honest; the design check of the study step (`design/design_check.txt`) shows how the groups are spread across runs before any test.
 - **Limit:** microarray data; the argument transfers, but the paper does not test microbiome counts.
 
 ### ConQuR and MMUPHin (sensitivity only)
@@ -406,18 +414,18 @@ Ling W, Lu J, Zhao N, Lulla A, Plantinga AM, Fu W, et al. 2022. Batch effects re
 Ma S, Shungin D, Mallick H, Schirmer M, Nguyen LH, Kolde R, Franzosa E, Vlamakis H, Xavier R, Huttenhower C. 2022. Population structure discovery in meta-analyzed microbial communities and inflammatory bowel disease using MMUPHin. *Genome Biology* 23:208. https://doi.org/10.1186/s13059-022-02753-4
 
 - **Version planned:** not chosen.
-- **Role:** batch correction kept as a sensitivity analysis only, for example if failed samples break the 4 + 4 balance within a flow cell.
+- **Role:** batch correction kept as a sensitivity analysis only, for example if failed samples break the balance of groups within a flow cell.
 
 ## Roadmap: assembly and functional profiling
 
-Version 0.1.0 does not assemble genomes. A MAG (metagenome-assembled genome) is a genome rebuilt from the reads of a mixed sample and then grouped (binned) by sequence composition and coverage. The references below support the layer we plan to add, and none of these tools is in the current images.
+Version 0.1.0 does not assemble genomes, and the references below support the assembly layer planned for a later version. A MAG (metagenome-assembled genome) is a genome rebuilt from the reads of a mixed sample and then grouped (binned) by sequence composition and coverage. None of these tools is in the current images.
 
 ### nanoMDBG (metaMDBG)
 
 Benoit G, James R, Raguideau S, Alabone G, Goodall T, Chikhi R, Quince C. 2026. High-quality metagenome assembly from nanopore reads with nanoMDBG. *Nature Communications* 17:3556. https://doi.org/10.1038/s41467-026-69760-y
 
 - **Version planned:** metaMDBG 1.4 (nanoMDBG mode, `--in-ont`). Source: https://github.com/GaetanBenoitDev/metaMDBG
-- **Role:** the planned assembler. On 50 Gbp of ONT human gut data it took about 5 h and 17 GB of peak memory, against about 8 h and 115 GB for metaFlye, which suggests it fits the 56 GB memory limit of our cluster account (to be confirmed on a pilot flow cell).
+- **Role:** the planned assembler. On 50 Gbp of ONT human gut data it took about 5 h and 17 GB of peak memory, against about 8 h and 115 GB for metaFlye, which suggests it fits within the 32 GB that the largest tasks of the pipeline request (not yet tested in this pipeline).
 
 ### SemiBin2
 
@@ -431,7 +439,7 @@ Pan S, Zhao XM, Coelho LP. 2023. SemiBin2: self-supervised contrastive learning 
 Han H, Wang Z, Zhu S. 2025. Benchmarking metagenomic binning tools on real datasets across sequencing platforms and binning modes. *Nature Communications* 16:2865. https://doi.org/10.1038/s41467-025-57957-6
 
 - **Supports:** multi-sample binning with SemiBin2.
-- **What it showed:** multi-sample binning (each sample assembled on its own, contigs binned with coverage from all samples) beat single-sample binning on long reads, and SemiBin2 was among the top three binners for long-read multi-sample data.
+- **Findings:** multi-sample binning (each sample assembled on its own, contigs binned with coverage from all samples) beat single-sample binning on long reads, and SemiBin2 was among the top three binners for long-read multi-sample data.
 - **Limit:** co-assembly binning was benchmarked only for short reads, so the paper supports per-sample assembly rather than pooling the reads of a flow cell.
 
 ### CheckM2
@@ -446,7 +454,7 @@ Chklovski A, Parks DH, Woodcroft BJ, Tyson GW. 2023. CheckM2: a rapid, scalable 
 Shaw J, Yu YW. 2023. Fast and robust metagenomic sequence comparison through sparse chaining with skani. *Nature Methods* 20(11):1661-1665. https://doi.org/10.1038/s41592-023-02018-3
 
 - **Version planned:** not pinned yet; candidate 0.3.2, whose sketches match the pre-sketched GTDB R226 database (0.4.0 changes the sketch format). That database is R226, not the r232 used elsewhere, so MAG names would need a crosswalk. Source: https://github.com/bluenote-1577/skani
-- **Role:** species assignment of MAGs by ANI against GTDB genomes, used in place of GTDB-Tk, which needs about 140 GB of memory for bacteria, more than the 128 GB of the Atria node.
+- **Role:** species assignment of MAGs by ANI against GTDB genomes, used in place of GTDB-Tk, which needs about 140 GB of memory for bacteria, far more than any step of the pipeline.
 
 ### Sereika et al. 2022
 
@@ -461,7 +469,7 @@ Valles-Colomer M, Falony G, Darzi Y, Tigchelaar EF, Wang J, Tito RY, et al. 2019
 Vieira-Silva S, Falony G, Darzi Y, Lima-Mendez G, Garcia Yunta R, Okuda S, et al. 2016. Species-function relationships shape ecological properties of the human gut microbiome. *Nature Microbiology* 1(8):16088. https://doi.org/10.1038/nmicrobiol.2016.88
 
 - **Version planned:** Omixer-RPM (https://github.com/raeslab/omixer-rpm; no version number is shown for the program, not verified) with the gut-brain module definitions from https://github.com/raeslab/GBMs.
-- **Role:** turning a table of KEGG orthologs (KOs, gene families with a known function in the Kyoto Encyclopedia of Genes and Genomes) into module abundances: gut-brain modules (GBMs, Valles-Colomer 2019) and gut metabolic modules (GMMs, Vieira-Silva 2016). The KO table would come from annotating assemblies (KofamScan or eggNOG-mapper 2.1.15), because HUMAnN has no documented support for long reads. For readers from psychology, this is the layer that could connect the gut microbiome to neuroactive pathways, as Valles-Colomer 2019 did with depression and quality of life.
+- **Role:** turning a table of KEGG orthologs (KOs, gene families with a known function in the Kyoto Encyclopedia of Genes and Genomes) into module abundances: gut-brain modules (GBMs, Valles-Colomer 2019) and gut metabolic modules (GMMs, Vieira-Silva 2016). The KO table would come from annotating assemblies (KofamScan or eggNOG-mapper 2.1.15), because HUMAnN has no documented support for long reads. This is the layer that could connect the gut microbiome to neuroactive pathways, as Valles-Colomer 2019 did with depression and quality of life.
 
 ## Project practices
 
@@ -504,16 +512,15 @@ Citation File Format, schema version 1.2.0. https://github.com/citation-file-for
 
 - **Role:** the schema of [`CITATION.cff`](../CITATION.cff) (required keys `authors`, `cff-version`, `message` and `title`). Its message sends readers to this file for the tools the pipeline runs, so a citation of the pipeline should always come with the citations above.
 
-## What we could not verify
+## Unverified points
 
-- **sylph-tax authors.** The repository has no paper and no author list we could confirm, so we cite it without authors.
-- **Keep a Changelog, Semantic Versioning, Conventional Commits, Contributor Covenant and the Citation File Format.** We cite them by name, version and URL only; their authors and dates were not checked.
-- **Omixer-RPM version.** The repository shows no version number for the program.
-- **Wright et al. 2023 article number.** Crossref returned volume and issue but no article number.
-- **Which Kraken2 version built the UHGG v3.0 database.** MGnify does not state it. The file header uses the standard table layout that Kraken2 2.17.2 loads, but we have not yet run a test classification with it.
-- **GTDB release behind mouse-gut v1.0.** Not stated by MGnify; it is older than r232.
-- **Atria driver and Apptainer versions.** Dorado 2.x needs CUDA 12.8 and the image build needs Apptainer 1.2.0 or later; neither has been checked on the cluster yet.
-- **Resolved dependency versions.** The images have not been built yet, so the lock files that will list every installed package (`/opt/conda/environment.lock` and `/opt/dpkg.lock`) do not exist yet; until then, only the versions in `versions.txt` are known.
-- **Dorado speed on the RTX A6000.** The "about 5x faster" figure for HAC v6.0.0 over SUP v5.2.0 comes from dorado's own batch-size table, without modification models; the real cost with `4mC_5mC` and `6mA` loaded has not been measured.
-- **The 6mA report in dorado issue #1538.** One user's observation, unanswered by ONT; not a published result.
-- **Claims we did not cite.** sylph's README states it was the most accurate profiler in ONT's independent benchmarks, but the source is a conference poster without published numbers, so we leave it out.
+- **sylph-tax authors:** The repository has no paper and no author list we could confirm, so we cite it without authors.
+- **Keep a Changelog, Semantic Versioning, Conventional Commits, Contributor Covenant and the Citation File Format:** We cite them by name, version and URL only; their authors and dates were not checked.
+- **Omixer-RPM version:** The repository shows no version number for the program.
+- **Wright et al. 2023 article number:** Crossref returned volume and issue but no article number.
+- **Kraken2 version behind the UHGG v3.0 database:** MGnify does not state it. The file header uses the standard table layout that Kraken2 2.17.2 loads, but we have not yet run a test classification with it.
+- **GTDB release behind mouse-gut v1.0:** Not stated by MGnify; it is older than r232.
+- **Resolved dependency versions:** The lock files that list every installed package (`/opt/conda/environment.lock` and `/opt/dpkg.lock`) are written when each image is built, so the versions of the packages below the pinned tools are known only from a built image; before a build, only the versions in `versions.txt` are known.
+- **Dorado speed on the RTX A6000:** The "about 6.7 times faster" figure for HAC v6.1.0 over SUP v5.2.0 comes from Dorado 2.2.0's own batch-size table (peaks of 4.74e7 and 7.05e6 signal samples per second), without modification models; the cost with `4mC_5mC` and `6mA` loaded was measured for HAC v6.1.0 on an RTX 5090 (see [Dorado basecalling and modification models](#dorado-basecalling-and-modification-models)), not on an A6000 and not for SUP.
+- **6mA report in dorado issue #1538:** One user's observation, unanswered by ONT; not a published result.
+- **Claims we did not cite:** sylph's README states it was the most accurate profiler in ONT's independent benchmarks, but the source is a conference poster without published numbers, so we leave it out.

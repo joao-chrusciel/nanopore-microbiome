@@ -59,7 +59,7 @@ def readSamplesheet(String sheet_path) {
 
 def requireRunId() {
     if (!params.run_id) {
-        error "--step ${params.step} needs --run_id (one library loading on one flow cell, e.g. FBG78390_L01)"
+        error "--step ${params.step} needs --run_id (one library loading on one flow cell, or a flow cell with its reloads, e.g. run01)"
     }
 }
 
@@ -373,7 +373,7 @@ workflow {
 
     if (params.step == 'study') {
         if (!params.study_runs) {
-            error "--step study needs --study_runs with the run ids to combine, e.g. --study_runs FBG78390_L01,FBH12345_L01"
+            error "--step study needs --study_runs with the run ids to combine, e.g. --study_runs run01,run02"
         }
         def runs    = params.study_runs.tokenize(',').collect { run -> run.trim() }
         def out_dir = "${params.results_root}/study_${params.project_name}"
