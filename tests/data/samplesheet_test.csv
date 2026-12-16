@@ -1,3 +1,3 @@
-run_id,barcode,sample_id
-test_run,barcode01,T001
-test_run,barcode02,T002
+run_id,barcode,sample_id,group
+test_run,barcode01,T001,A
+test_run,barcode02,T002,B

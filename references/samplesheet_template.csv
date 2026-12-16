@@ -1,9 +1,6 @@
-run_id,barcode,sample_id
-run01,barcode09,S001
-run01,barcode10,S002
-run01,barcode11,S003
-run01,barcode12,S004
-run01,barcode13,S005
-run01,barcode14,S006
-run01,barcode15,S007
-run01,barcode16,S008
+run_id,barcode,sample_id,group
+run01,barcode01,S001,case
+run01,barcode02,S002,control
+run01,barcode03,S003,case
+run02,barcode01,S004,control
+run02,barcode02,S005,case

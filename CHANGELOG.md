@@ -4,6 +4,33 @@ All notable changes to this pipeline are recorded here. The format follows [Keep
 
 ## [Unreleased]
 
+### Added
+
+- Optional `group` column in the samplesheet, and a `design/` folder in the study output with the sample table (`samples.tsv`), the number of samples of each group in each run (`design_table.tsv`) and a design check (`design_check.txt`) that warns when the group of the samples could be confounded with the run they were sequenced in, so flow cells with different designs can be merged and the confounding is visible before the statistics.
+- `kraken2_memory_mapping` (default `false`) runs Kraken2 with `--memory-mapping`, reading the database from disk instead of loading it into RAM, for machines with less free RAM than the database.
+- `slurm` profile for clusters with the Slurm scheduler, which submits each task as a Slurm job, with the partition, the extra `sbatch` options and the GPU request set by `slurm_queue`, `slurm_gpu_queue`, `slurm_options` and `slurm_gpu_options`.
+- `restrict_host_reads` (default `true`) applies `umask 077` to the four processes that write files from reads before host depletion in every profile, so those files can be read by their owner only.
+- `tests/README.md` records what the stub test covers, the situations tested by hand and the checks made on real data.
+
+### Changed
+
+- Dorado 2.2.0 (was 2.1.2), and HAC v6.1.0 (`dna_r10.4.1_e8.2_400bps_hac@v6.1.0`, was SUP v5.2.0) as the default basecalling model in `src/nextflow.config` and in every `basecalling.yaml` and `databases.yaml`, with the same `4mC_5mC@v1` and `6mA@v1` modification models.
+- Nextflow 26.10.7 or later is required (`nextflowVersion = '!>=26.10.7'`, was 24.10.0), since the code was adapted to and tested on Nextflow 26.10 only, and `nextflow lint` runs with the installed Nextflow instead of a pinned `NXF_VER=25.04.6`. A run on a release other than the tested 26.10.7 and 26.10.8 starts with a warning that shows how to run the tested release with `NXF_VER=26.10.7`.
+- The labels `dorado`, `preprocessing`, `profiling` and `multiqc` build the image path from `images_dir`, and the label `kraken2` takes its memory from `kraken2_memory`, inside closures that Nextflow runs when each task starts, so both parameters can now be set in a profile too, and not only on the command line or in a `-params-file`.
+- The README follows the layout of a general-purpose tool (description, requirements, installation, usage with any study design, profiles, outputs, main parameters, testing, compute resources, reproducibility and data protection), and the documents describe the pipeline for any study, without the flow cells, design, decisions or computing server of the study it was first written for. `docs/downstream_analysis.md` became a generic guide to the tables in R, with the run as a batch term.
+- Labels in the documents end with a colon instead of a period, and labels, headings and table headers phrased as questions became plain nouns.
+- `references/samplesheet_template.csv` shows two runs with repeated barcode numbers and the optional `group` column, and the error messages give generic run names as examples.
+
+### Removed
+
+- The `atria` profile and `docs/atria.md`, written for one institutional GPU server, replaced by the generic `slurm` profile.
+
+### Fixed
+
+- The pipeline stopped at parse time under the strict syntax parser, the default in Nextflow 26.10 (`No such variable: name` in `databases.nf`, although `nextflow lint` passed). The four `publishDir` paths built from process inputs (DOWNLOAD_DATABASE_FILE, READ_ACCOUNTING, TAXPASTA_TABLES, SYLPH_MERGE) are now closures, and the stub runs of the five steps publish the same files under the strict and the older parser on Nextflow 26.10.7.
+- The build arguments in `containers/versions.txt` are written without quotes, because Apptainer 1.6.0 reads `--build-arg-file` literally and kept the quotes inside each value, so the build of `dorado.sif` stopped at `invalid reference format` on the Debian digest.
+- DEMUX dropped the `@RG` line of the second MinKNOW run in a batch that spans two runs, because `samtools cat` keeps only the header of the first file of each barcode, so the reads of that run pointed to a read group that their barcode BAM did not declare. DEMUX now builds each header from the `@RG` lines of all files of the barcode, as MERGE_DEDUP does.
+
 ## [0.1.0] - 2026-10-26
 
 ### Added

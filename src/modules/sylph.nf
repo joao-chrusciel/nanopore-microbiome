@@ -62,7 +62,7 @@ process SYLPH_TAX {
 }
 
 process SYLPH_MERGE {
-    publishDir "${out_dir}", mode: params.publish_mode, overwrite: true
+    publishDir path: { out_dir }, mode: params.publish_mode, overwrite: true
     label 'cpu_low'
     label 'profiling'
 

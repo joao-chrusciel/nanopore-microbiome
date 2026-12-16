@@ -2,14 +2,14 @@
 
 We want this project to be a welcoming space for everyone who uses, reviews or contributes to it, whatever their background, career stage or level of experience with bioinformatics.
 
-## What we expect
+## Expected conduct
 
 - Be respectful and patient, especially with questions from people who are new to the tools.
 - Give and receive feedback on the work, not on the person.
 - Credit the work of others (code, ideas, reviews, data).
 - Protect participant data: never share sequencing files, human reads or samplesheets with identifiable information outside the approved storage.
 
-## What we do not accept
+## Unacceptable conduct
 
 Harassment, discriminatory language or jokes, personal attacks, and publishing other people's private information without their permission.
 
