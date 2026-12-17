@@ -16,7 +16,7 @@ process DOWNLOAD_DATABASE_FILE {
         set -euo pipefail
 
         mkdir -p "\$(dirname "${file_path}")"
-        wget --quiet --tries 5 --continue -O "${file_path}" "${url}"
+        wget --quiet --tries 0 --retry-connrefused --waitretry=60 --continue -O "${file_path}" "${url}"
 
         case "${checksum_type}" in
             md5)    echo "${checksum}  ${file_path}" | md5sum --check --status ;;
@@ -56,7 +56,7 @@ process DOWNLOAD_KRAKEN2_TAR {
         """
         set -euo pipefail
 
-        wget --quiet --tries 5 --continue -O "${file_path}" "${url}"
+        wget --quiet --tries 0 --retry-connrefused --waitretry=60 --continue -O "${file_path}" "${url}"
         echo "${checksum}  ${file_path}" | md5sum --check --status
 
         mkdir -p "${name}"
@@ -96,7 +96,7 @@ process DOWNLOAD_HOST_INDEX {
         """
         set -euo pipefail
 
-        wget --quiet --tries 5 --continue -O "${name}.fa.gz" "${url}"
+        wget --quiet --tries 0 --retry-connrefused --waitretry=60 --continue -O "${name}.fa.gz" "${url}"
         case "${checksum_type}" in
             md5)    echo "${checksum}  ${name}.fa.gz" | md5sum --check --status ;;
             sha256) echo "${checksum}  ${name}.fa.gz" | sha256sum --check --status ;;
