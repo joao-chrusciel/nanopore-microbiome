@@ -112,6 +112,16 @@ def readRunManifest(String run_dir) {
     return [all: rows.collect { fields -> fields[0] }, profiled: profiled.collect { fields -> fields[0] }]
 }
 
+def reportsFolder() {
+    // workflow.session is not among the documented workflow fields, so a Nextflow release without it skips the check
+    try {
+        def trace_file = workflow.session.config.navigate('trace.file')
+        return trace_file ? file(trace_file.toString()).toAbsolutePath().normalize().parent : null
+    } catch (Exception _e) {
+        return null
+    }
+}
+
 def sampleName(file_path) {
     return file_path.name.replaceFirst(/(\.metrics_.+|\.fastq\.gz|\.kreport|\.sylphmpa|\.hostile\.json|\.(raw|clean)\.seqkit\.tsv|_NanoStats\.txt)$/, '')
 }
@@ -133,6 +143,12 @@ workflow {
     def steps = ['databases', 'basecalling', 'preprocessing', 'profiling', 'study']
     if (!(params.step in steps)) {
         error "Set --step to one of: ${steps.join(', ')}. See README.md (Usage)."
+    }
+
+    def reports_dir  = reportsFolder()
+    def expected_dir = file("${params.results_root}/pipeline_info").toAbsolutePath().normalize()
+    if (reports_dir && reports_dir != expected_dir) {
+        log.warn "The Nextflow trace, report and timeline of this run go to ${reports_dir}, not to ${expected_dir}. Nextflow builds their paths when it reads src/nextflow.config, before any config file given with -c, so a results_root set in such a file moves the step outputs but not these reports. Give --results_root on the command line or in the -params-file to keep them together (see docs/parameters.md, Precedence of values)."
     }
 
     def run_root           = "${params.results_root}/${params.run_id}"
