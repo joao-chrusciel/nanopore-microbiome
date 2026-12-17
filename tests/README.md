@@ -42,6 +42,7 @@ These situations fall outside the stub test, so they were run by hand:
 | An invalid barcode format in the samplesheet | The run stops naming the barcode |
 | A clean FASTQ of a sample no longer in the read accounting table | Profiling ignores it with a warning |
 | The study design check on five designs (balanced, fully confounded, a group in a single run, a single run, unbalanced but not confounded) | No warning for the balanced and the unbalanced designs, one warning for full confounding, one warning per group in a single run and per run missing a group, and a note that the check is skipped for a single run |
+| `results_root` given on the command line, in a `-params-file`, in a `-c` file or left to the `test` profile, under both parsers (`-preview`, databases step) | The trace, report and timeline follow `results_root` in every case except the `-c` file, where they stay in the folder of the profile and `main.nf` warns with both folders |
 
 ## Checks on real data
 

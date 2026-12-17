@@ -162,7 +162,7 @@ A profile, chosen with `-profile`, sets where and how the tasks run:
 | `slurm` | A cluster with the Slurm scheduler | Each task is submitted as a Slurm job; `--slurm_queue` and `--slurm_gpu_queue` choose the partitions, `--slurm_options` adds `sbatch` options to every job (for example `--account=myproject`) and `--slurm_gpu_options` asks for the GPU (`--gres=gpu:1` by default); results are published as hard links |
 | `test` | Stub runs on the bundled test data | No containers, small resource limits, results in `tests/results/` (see [Testing](#testing)) |
 
-Settings that no profile covers, such as a cluster's maximum memory per job or a time limit, go into a small config file passed with `-c my_cluster.config`, which Nextflow reads after the profile.
+Settings that no profile covers, such as a cluster's maximum memory per job or a time limit, go into a small config file passed with `-c my_cluster.config`, which Nextflow reads after the profile. Pipeline parameters, `results_root` above all, belong on the command line or in the `-params-file`, because Nextflow builds the paths of the trace, report and timeline while it reads `src/nextflow.config`, before the `-c` file, so a `results_root` set in that file moves the results but leaves these reports in the default folder (the run then starts with a warning that names both folders).
 
 ## Outputs
 
