@@ -356,8 +356,8 @@ workflow {
         kraken2 minimum hit groups      : ${params.kraken2_min_hit_groups}
         kraken2 memory mapping          : ${params.kraken2_memory_mapping}
         sylph cross-check               : ${params.enable_sylph}
-        sylph database                  : ${params.enable_sylph ? sylph_db : 'not used'}
-        sylph taxonomy                  : ${params.enable_sylph ? params.sylph_taxonomy : 'not used'}
+        sylph database                  : ${params.enable_sylph.toString().toBoolean() ? sylph_db : 'not used'}
+        sylph taxonomy                  : ${params.enable_sylph.toString().toBoolean() ? params.sylph_taxonomy : 'not used'}
         output directory                : ${run_root}/profiling
         ===============================================================
         """.stripIndent()
@@ -390,9 +390,9 @@ workflow {
             file(kraken2_taxonomy, checkIfExists: true),
             params.kraken2_confidence,
             params.kraken2_min_hit_groups,
-            params.kraken2_memory_mapping,
-            params.enable_sylph ? file(sylph_db, checkIfExists: true) : [],
-            params.enable_sylph ? file(sylph_taxonomy_dir, checkIfExists: true) : [],
+            params.kraken2_memory_mapping.toString().toBoolean(),
+            params.enable_sylph.toString().toBoolean() ? file(sylph_db, checkIfExists: true) : [],
+            params.enable_sylph.toString().toBoolean() ? file(sylph_taxonomy_dir, checkIfExists: true) : [],
             params.sylph_taxonomy,
             file(params.multiqc_config, checkIfExists: true),
             "${run_root}/profiling"
@@ -517,7 +517,7 @@ workflow {
         MAG quality                     : completeness >= ${params.mag_min_completeness}%, contamination <= ${params.mag_max_contamination}%
         dereplication (ANI)             : ${params.mag_ani}%
         checkm2 database                : ${checkm2_db}
-        gtdb-tk taxonomy                : ${params.enable_gtdbtk ? gtdbtk_db : 'not used'}
+        gtdb-tk taxonomy                : ${params.enable_gtdbtk.toString().toBoolean() ? gtdbtk_db : 'not used'}
         output directory                : ${out_dir}
         ===============================================================
         """.stripIndent()
@@ -528,7 +528,7 @@ workflow {
             min_binning_length: params.binning_min_contig_length,
             min_bin_kb:         params.binning_min_bin_kb,
             seed:               params.binning_seed,
-            checkm2_low_memory: params.checkm2_low_memory,
+            checkm2_low_memory: params.checkm2_low_memory.toString().toBoolean(),
             min_completeness:   params.mag_min_completeness,
             max_contamination:  params.mag_max_contamination,
             ani:                params.mag_ani,
@@ -543,10 +543,10 @@ workflow {
 
         MAGS(
             channel.fromList(fastq_files).map { fq -> tuple(sampleName(fq), fq) },
-            params.enable_coassembly && names.size() > 1 ? channel.of(tuple('coassembly', fastq_files.sort { fq -> fq.name })) : channel.empty(),
+            params.enable_coassembly.toString().toBoolean() && names.size() > 1 ? channel.of(tuple('coassembly', fastq_files.sort { fq -> fq.name })) : channel.empty(),
             settings,
             checkm2_files[0],
-            params.enable_gtdbtk ? file(gtdbtk_db, checkIfExists: true) : [],
+            params.enable_gtdbtk.toString().toBoolean() ? file(gtdbtk_db, checkIfExists: true) : [],
             out_dir
         )
     }

@@ -49,7 +49,7 @@ workflow MAGS {
         genomes = DEREPLICATE.out.genomes.collect()
 
         taxonomy = channel.empty()
-        if (params.enable_gtdbtk) {
+        if (params.enable_gtdbtk.toString().toBoolean()) {
             GTDBTK_CLASSIFY(genomes, gtdbtk_db, settings.gtdbtk_memory, out_dir)
             taxonomy = GTDBTK_CLASSIFY.out.summary
         }
