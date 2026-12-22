@@ -52,7 +52,7 @@ Before opening a pull request, run the stub test from the repository root. It ch
 
 ```sh
 nextflow lint src/
-nextflow run src/main.nf -profile test -stub-run --step databases --databases_root tests/results/databases --databases dorado_models,kraken2,sylph,host,checkm2,gtdbtk
+nextflow run src/main.nf -profile test -stub-run --step databases --databases_root tests/results/databases --databases dorado_models,kraken2,sylph,host,checkm2,gtdbtk,kofam
 nextflow run src/main.nf -profile test -stub-run --step basecalling
 nextflow run src/main.nf -profile test -stub-run --step preprocessing
 nextflow run src/main.nf -profile test -stub-run --step profiling

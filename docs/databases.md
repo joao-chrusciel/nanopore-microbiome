@@ -89,6 +89,7 @@ The catalog (`references/database_catalog.tsv`) lists every reference the databa
 | deacon | `panmouse-1` | Deacon minimizer index of GRCm39 plus the PRJEB47108 mouse strains, minus bacteria and viruses | index format v3, 2025-11-24 (Zenodo 17699167) | 4,408,334,931 B | not documented | None on the object storage or in the Deacon README (Zenodo record not checked) | Hostile object storage (also on Zenodo) |
 | checkm2 | `checkm2_v3` | CheckM2 reference proteins annotated with KEGG orthologs, as a DIAMOND database | database version 3 (Zenodo 14897628), the one CheckM2 1.1.0 requires | see the manifest | see [`parameters.md`](parameters.md#mags) (`checkm2_low_memory`) | Yes, sha256 of the extracted file (from the CheckM2 code) | Zenodo |
 | gtdbtk | `gtdbtk_r232` | GTDB-Tk reference package: marker genes, alignments, placement trees and genome sketches | GTDB r232, the release of the Kraken2 and sylph defaults; needs GTDB-Tk 2.9.0 | 60,806,405,195 B archive, about 100 GB extracted, both present during the extraction | about 15 GB for the comparison with the GTDB genomes (in batches of 50 MAGs), plus the placement of the genomes without a close species, limited by `gtdbtk_memory` | Yes, md5 of the archive | GTDB data server |
+| kofam, kofam_list | `kofam_2026-10-01` | KOfam: one protein profile per KEGG ortholog, and the list of KOs with the score threshold of each profile | archive of 2026-10-01, the dated folder of GenomeNet, so the same release can be downloaded again | about 1.5 GB and 896 KB compressed | not measured | None published; the manifest records one combined SHA-256 for the profiles, which are thousands of files, and one for the list | GenomeNet |
 
 Notes on the table:
 
@@ -144,11 +145,11 @@ The MGnify FTP server was slow during our checks (a 34.5 MB file took several mi
 
 ### Groups and names
 
-`--databases` says which kinds of reference to fetch, and each kind then looks up one name in the catalog. The default is `dorado_models,kraken2,sylph,host`, and the two groups of the mags step, `checkm2` and `gtdbtk`, are downloaded only when they are named, since the second one alone takes about 100 GB of disk:
+`--databases` says which kinds of reference to fetch, and each kind then looks up one name in the catalog. The default is `dorado_models,kraken2,sylph,host`, and the two groups of the mags step, `checkm2` and `gtdbtk`, are downloaded only when they are named, since the second one alone takes about 100 GB of disk. The group of the function step, `kofam`, is also left out of the default:
 
 ```sh
 nextflow run src/main.nf -profile local --step databases \
-    --databases checkm2,gtdbtk \
+    --databases checkm2,gtdbtk,kofam \
     --databases_root <shared_dir>/databases
 ```
 
@@ -160,10 +161,11 @@ nextflow run src/main.nf -profile local --step databases \
 | `host` | `host_name`, and `host_deacon_name` when it is set | `host`, and `deacon` | the host FASTA (then indexed) and, optionally, the Deacon index |
 | `checkm2` | `checkm2_db_name` | `checkm2` | the CheckM2 archive, extracted (mags step only) |
 | `gtdbtk` | `gtdbtk_db_name` | `gtdbtk` | the GTDB-Tk reference package, extracted (mags step only) |
+| `kofam` | `kofam_db_name` | `kofam` and `kofam_list` | the KOfam profiles, extracted, and the list of KOs with their thresholds (function step only) |
 
 If a requested name has no row of the expected kind, the run stops before downloading anything, with the message `Database '<name>' (<kinds>) is not in <catalog>; add a row for it (see docs/databases.md)`.
 
-The group names are checked even earlier, before the catalog is read: a misspelled group (for example `kraken` instead of `kraken2`) or an empty `--databases` stops the run with the message `--databases must list one or more of dorado_models, kraken2, sylph, host, checkm2, gtdbtk, separated by commas; got '<value>'`.
+The group names are checked even earlier, before the catalog is read: a misspelled group (for example `kraken` instead of `kraken2`) or an empty `--databases` stops the run with the message `--databases must list one or more of dorado_models, kraken2, sylph, host, checkm2, gtdbtk, kofam, separated by commas; got '<value>'`.
 
 ### Files already in databases_root
 

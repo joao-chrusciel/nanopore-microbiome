@@ -7,9 +7,9 @@ workflow DATABASES {
         suffix
 
     main:
-        files_ch = catalog_rows.filter { row -> row[0] in ['kraken2', 'sylph', 'sylph_taxonomy', 'deacon'] }
+        files_ch = catalog_rows.filter { row -> row[0] in ['kraken2', 'sylph', 'sylph_taxonomy', 'deacon', 'kofam_list'] }
         tar_ch   = catalog_rows.filter { row -> row[0] == 'kraken2_tar' }
-        ref_ch   = catalog_rows.filter { row -> row[0] in ['checkm2', 'gtdbtk'] }
+        ref_ch   = catalog_rows.filter { row -> row[0] in ['checkm2', 'gtdbtk', 'kofam'] }
         host_ch  = catalog_rows.filter { row -> row[0] == 'host' }
 
         DOWNLOAD_DATABASE_FILE(files_ch)

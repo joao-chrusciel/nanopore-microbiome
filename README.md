@@ -37,16 +37,18 @@ Features:
 - **Gut-specific database:** By default, Kraken2 (the program that assigns each read to a taxon) runs against the human gut catalogue v3.0 of MGnify (the microbiome resource of the European Bioinformatics Institute, EBI), known as UHGG (Unified Human Gastrointestinal Genome), whose names follow GTDB (Genome Taxonomy Database) release 232. Gut catalogues include many genomes of uncultured bacteria that general databases lack: the HumGut paper reported that a UHGG-based Kraken2 database classified on average 86% of the reads of gut metagenomes, against 44% for the standard Kraken2 database (builds of 2021). A higher classified fraction is not by itself a higher accuracy, which is why sylph profiles the same reads with a different algorithm as an independent check.
 - **Design-aware merging of flow cells:** The study step merges any number of runs and, when the samplesheet has a `group` column, writes the number of samples of each group in each run and warns when a difference between groups could also be a difference between runs.
 - **Genomes rebuilt from the samples:** The mags step assembles the clean reads into draft genomes (MAGs, metagenome-assembled genomes), rates their quality, names them with the same GTDB release and counts their reads in each sample, so a species without a genome in the databases can still appear in the results.
-- **Workstation or cluster:** The same code runs on one workstation (profile `local`) or on a Slurm cluster (profile `slurm`), with every tool inside one of eight Apptainer images.
+- **Functions and genes of interest:** The function step predicts the genes of the assembled sequences, names their functions with KEGG orthologs and gives, for each sample, how many copies of each function an average genome carries. A list of genes of interest, as protein sequences or KEGG orthologs, gets its own tables.
+- **Methylation as tables:** The methylation step finds the DNA motifs that each genome methylates and measures how methylated they are in each sample, from the modified bases called by Dorado.
+- **Workstation or cluster:** The same code runs on one workstation (profile `local`) or on a Slurm cluster (profile `slurm`), with every tool inside one of ten Apptainer images.
 
 ## Workflow
 
-The pipeline runs in six steps, chosen with `--step`, and each step reads what the previous one wrote to disk, so the GPU step can run when a GPU is free, the CPU steps can run later, and any single step can be repeated without repeating the others.
+The pipeline runs in eight steps, chosen with `--step`, and each step reads what the previous one wrote to disk, so the GPU step can run when a GPU is free, the CPU steps can run later, and any single step can be repeated without repeating the others.
 
 ```mermaid
 flowchart TD
-    accTitle: The six steps of nanopore-microbiome
-    accDescr: POD5 files go through basecalling, preprocessing, profiling and study in order, and the clean reads of preprocessing also feed the mags step. The databases step supplies models, the host index, the classification databases and the genome references.
+    accTitle: The eight steps of nanopore-microbiome
+    accDescr: POD5 files go through basecalling, preprocessing, profiling and study in order, and the clean reads of preprocessing also feed the mags step, whose contigs and genomes feed the function and methylation steps. The databases step supplies models, the host index, the classification databases and the genome references.
     POD5[("POD5 files<br/>raw signal from MinKNOW")]
     DB["Step 1: databases<br/>download and verify references"]
     BC["Step 2: basecalling, GPU<br/>signal to reads, methylation, barcodes"]
@@ -54,15 +56,20 @@ flowchart TD
     PRO["Step 4: profiling, CPU<br/>Kraken2 counts, sylph check, quality report"]
     ST["Step 5: study<br/>merge tables across runs, design check"]
     MAG["Step 6: mags, CPU<br/>assemble, bin, rate and count genomes"]
+    FUN["Step 7: function, CPU<br/>genes, KEGG orthologs and target genes"]
+    MET["Step 8: methylation, CPU<br/>methylated motifs of each genome"]
     POD5 --> BC --> PRE --> PRO --> ST
     PRE --> MAG
+    MAG --> FUN
+    MAG --> MET
     DB -. dorado models .-> BC
     DB -. host genome index .-> PRE
     DB -. Kraken2 and sylph databases .-> PRO
     DB -. CheckM2 and GTDB-Tk references .-> MAG
+    DB -. KOfam profiles .-> FUN
 ```
 
-*Text description of the diagram:* The POD5 files enter step 2 (basecalling), whose per-barcode BAM files feed step 3 (preprocessing), whose clean reads feed step 4 (profiling), whose per-sample reports feed step 5 (study). The clean reads of step 3 also feed step 6 (mags), which does not depend on steps 4 and 5. Step 1 (databases) runs once, before the others, and supplies the basecalling models to step 2, the human genome index to step 3, the Kraken2 and sylph databases to step 4, and the CheckM2 and GTDB-Tk references to step 6.
+*Text description of the diagram:* The POD5 files enter step 2 (basecalling), whose per-barcode BAM files feed step 3 (preprocessing), whose clean reads feed step 4 (profiling), whose per-sample reports feed step 5 (study). The clean reads of step 3 also feed step 6 (mags), which does not depend on steps 4 and 5, and the contigs and genomes of step 6 feed step 7 (function) and step 8 (methylation), which also read the clean reads of step 3 and do not depend on each other. Step 1 (databases) runs once, before the others, and supplies the basecalling models to step 2, the human genome index to step 3, the Kraken2 and sylph databases to step 4, the CheckM2 and GTDB-Tk references to step 6 and the KOfam profiles to step 7.
 
 **1. databases:** Downloads every reference the other steps need and checks it against the upstream checksum when one exists: the Dorado basecalling models, the host genome (indexed for minimap2, the program that aligns reads to a genome), the Kraken2 database and the sylph database with its taxonomy file. The list of files lives in [`references/database_catalog.tsv`](references/database_catalog.tsv), and the step writes `db_manifest_<timestamp>.tsv` with the size and SHA-256 hash (a fingerprint that changes if a single byte changes) of every file downloaded in that launch (one combined hash per Dorado model folder), recording exactly which snapshot was used. Files already present in the databases folder are not downloaded again, so each manifest covers only its own launch, and the record of earlier downloads stays in the earlier manifests, except for files finished by a launch that failed, which no manifest records (see [`docs/databases.md`](docs/databases.md#the-manifest)).
 
@@ -98,16 +105,16 @@ cd nanopore-microbiome
 
 ### 2. Build the images
 
-Every tool runs from one of eight Apptainer images, built from the definitions in [`containers/`](containers/) with the versions pinned in [`containers/versions.txt`](containers/versions.txt):
+Every tool runs from one of ten Apptainer images, built from the definitions in [`containers/`](containers/) with the versions pinned in [`containers/versions.txt`](containers/versions.txt):
 
 ```sh
 mkdir -p images
-for name in dorado preprocessing profiling multiqc assembly binning mag_quality gtdbtk; do
+for name in dorado preprocessing profiling multiqc assembly binning mag_quality gtdbtk function methylation; do
     apptainer build --build-arg-file containers/versions.txt --warn-unused-build-args images/${name}.sif containers/${name}.def
 done
 ```
 
-The build normally runs without root, because Apptainer falls back to fakeroot for unprivileged users, although it can still fail on systems that disable user namespaces. If `/tmp` or your home quota is small, point `APPTAINER_TMPDIR` and `APPTAINER_CACHEDIR` to a scratch directory before building. The last four images serve only the mags step and can be built later. The tools are split into several images because MultiQC 1.35 and NanoPlot 1.48 need incompatible versions of the same Python package, because Dorado's license (research purposes only, no combination with GPL (GNU General Public License) software) keeps it apart from the rest, and because the tools of the mags step bring large and unrelated dependencies ([`docs/pipeline_notes.md#containers`](docs/pipeline_notes.md#containers)).
+The build normally runs without root, because Apptainer falls back to fakeroot for unprivileged users, although it can still fail on systems that disable user namespaces. If `/tmp` or your home quota is small, point `APPTAINER_TMPDIR` and `APPTAINER_CACHEDIR` to a scratch directory before building. The last six images serve only the mags, function and methylation steps and can be built later. The tools are split into several images because MultiQC 1.35 and NanoPlot 1.48 need incompatible versions of the same Python package, because Dorado's license (research purposes only, no combination with GPL (GNU General Public License) software) keeps it apart from the rest, and because the tools of the last three steps bring large and unrelated dependencies ([`docs/pipeline_notes.md#containers`](docs/pipeline_notes.md#containers)).
 
 Each definition ends with a test section, which Apptainer runs at the end of the build, calling every tool once (its version command, or `sylph-tax --help` and `python -c "import pandas"` in the profiling image) plus `ps --version`. The `ps` command (from the procps package) is there because Nextflow needs it inside every container to record the task metrics of the trace, report and timeline, and a task fails without it. Each image also stores the full list of packages it was built with (`/opt/conda/environment.lock` in the micromamba images, `/opt/dpkg.lock` in `dorado.sif`), which [Reproducibility](#reproducibility) comes back to.
 
@@ -119,7 +126,7 @@ nextflow run src/main.nf -profile local -params-file parameters/human_stool/data
 
 Files go to `databases/` inside the repository unless you pass `--databases_root`, and every later step needs the same `--databases_root`. Add `--host_deacon_name panhuman-1` to also download the index for the optional second host pass. The folder layout and the known problems of each database (no upstream checksums for UHGG v3.0, Blastocystis labelled as an archaeon, the gut *E. coli* cluster under another name) are described in [`docs/databases.md`](docs/databases.md).
 
-The parameter file asks for four groups through `--databases`: `dorado_models`, `kraken2`, `sylph` and `host`. The mags step needs two more, `checkm2` and `gtdbtk`, which are left out by default because of their size and are downloaded with `--databases checkm2,gtdbtk` added to the same command. Any subset of the six, separated by commas, is accepted, and any other value (or an empty one) stops the run. If a download fails halfway, run the same command again: files already in the databases folder are skipped, and the log lists each of them as `Already in <databases_root>, not downloaded again`. A host genome counts as present only when both its `.fa.gz` and its `.mmi` index exist, a Kraken2 archive when its `hash.k2d`, `opts.k2d` and `taxo.k2d` exist, and a Dorado model when its folder exists. Nextflow's `-resume` is not used for this, because the step moves each finished download out of Nextflow's `work/` folder into the databases folder, leaving nothing in `work/` for `-resume` to reuse. The skip checks only that a file exists, not that it is intact; the SHA-256 recorded in the manifest of the launch that downloaded it is what verifies its content. After a failed launch, the files whose download had finished are skipped by the next launch without entering any manifest, so record or delete them first, as described in [`docs/databases.md`](docs/databases.md#the-manifest). The manifest itself is written with the preprocessing image, so build the images before downloading the databases.
+The parameter file asks for four groups through `--databases`: `dorado_models`, `kraken2`, `sylph` and `host`. The mags step needs two more, `checkm2` and `gtdbtk`, and the function step needs `kofam` (1.5 GB compressed). They are left out by default and are downloaded with `--databases checkm2,gtdbtk,kofam` added to the same command. Any subset of the seven, separated by commas, is accepted, and any other value (or an empty one) stops the run. If a download fails halfway, run the same command again: files already in the databases folder are skipped, and the log lists each of them as `Already in <databases_root>, not downloaded again`. A host genome counts as present only when both its `.fa.gz` and its `.mmi` index exist, a Kraken2 archive when its `hash.k2d`, `opts.k2d` and `taxo.k2d` exist, and a Dorado model when its folder exists. Nextflow's `-resume` is not used for this, because the step moves each finished download out of Nextflow's `work/` folder into the databases folder, leaving nothing in `work/` for `-resume` to reuse. The skip checks only that a file exists, not that it is intact; the SHA-256 recorded in the manifest of the launch that downloaded it is what verifies its content. After a failed launch, the files whose download had finished are skipped by the next launch without entering any manifest, so record or delete them first, as described in [`docs/databases.md`](docs/databases.md#the-manifest). The manifest itself is written with the preprocessing image, so build the images before downloading the databases.
 
 ## Usage
 
@@ -161,6 +168,15 @@ The mags step needs the runs preprocessed, not profiled, so it can start before 
 ```sh
 nextflow run src/main.nf -profile local -params-file parameters/human_stool/mags.yaml --study_runs run01,run02 --databases_root /path/to/databases
 ```
+
+The function and methylation steps read what the mags step wrote, with the same runs and the same `project_name`, in any order:
+
+```sh
+nextflow run src/main.nf -profile local -params-file parameters/human_stool/function.yaml    --study_runs run01,run02 --databases_root /path/to/databases
+nextflow run src/main.nf -profile local -params-file parameters/human_stool/methylation.yaml --study_runs run01,run02
+```
+
+Genes of interest are given to the function step with `--target_proteins genes.faa` (protein sequences) or `--target_kos genes.tsv` (KEGG orthologs), as described in [`docs/parameters.md`](docs/parameters.md#function).
 
 Basecalling looks for POD5 files recursively under `data/raw/<run_id>/` (or under `--pod5_path`) and takes every POD5 it finds there, including the `pod5_fail`, `pod5_skip` and barcode folders that MinKNOW writes, since the new basecalling redoes the pass and fail split of the live basecalling. When disk is limited, basecalling can be run several times for the same `run_id` on different subsets of POD5 files, and preprocessing then merges everything found under `basecalling/bam/`. The pipeline stops when two batches of one launch would share a name, but it cannot see a name shared between separate launches, so before staging a second subset check that no batch name repeats (see [`docs/pipeline_notes.md#basecall`](docs/pipeline_notes.md#basecall)).
 
@@ -206,7 +222,7 @@ Defaults live in [`src/nextflow.config`](src/nextflow.config); the full list, wi
 
 | Parameter | Effect | Default |
 |---|---|---|
-| `--step` | Step to run, one of the six | none (set by each parameter file) |
+| `--step` | Step to run, one of the eight | none (set by each parameter file) |
 | `--run_id` | One run: a library loading on one flow cell, or a flow cell with its reloads | none (required except for databases, study and mags) |
 | `--samplesheet` | CSV (comma-separated) file that maps barcodes to samples, with an optional `group` column | none (required for preprocessing, optional for study) |
 | `--study_runs` | Comma-separated run IDs to merge | none (required for study and mags) |
@@ -239,19 +255,21 @@ The process settings read `--images_dir` and `--kraken2_memory` only when each t
 
 ## Testing
 
-A stub run replaces the tools with placeholder commands, so it checks in seconds that the six steps connect (inputs found, outputs named, files published), without containers, GPUs or real data. Four small reporting processes have no placeholder (the barcode report, the check of read IDs shared between samples, the read accounting and the MAG tables), so the stub run executes their real code on the placeholder files, with the `awk`, `sort`, `join` and `python3` installed on the machine. It does not test results.
+A stub run replaces the tools with placeholder commands, so it checks in seconds that the eight steps connect (inputs found, outputs named, files published), without containers, GPUs or real data. Four small reporting processes have no placeholder (the barcode report, the check of read IDs shared between samples, the read accounting and the MAG tables), so the stub run executes their real code on the placeholder files, with the `awk`, `sort`, `join` and `python3` installed on the machine. It does not test results.
 
 ```sh
 nextflow lint src/
-nextflow run src/main.nf -profile test -stub-run --step databases --databases_root tests/results/databases --databases dorado_models,kraken2,sylph,host,checkm2,gtdbtk
+nextflow run src/main.nf -profile test -stub-run --step databases --databases_root tests/results/databases --databases dorado_models,kraken2,sylph,host,checkm2,gtdbtk,kofam
 nextflow run src/main.nf -profile test -stub-run --step basecalling
 nextflow run src/main.nf -profile test -stub-run --step preprocessing
 nextflow run src/main.nf -profile test -stub-run --step profiling
 nextflow run src/main.nf -profile test -stub-run --step study
 nextflow run src/main.nf -profile test -stub-run --step mags
+nextflow run src/main.nf -profile test -stub-run --step function
+nextflow run src/main.nf -profile test -stub-run --step methylation
 ```
 
-Everything lands in `tests/results/`, including the Nextflow trace, report and timeline (`tests/results/pipeline_info/`), because `src/nextflow.config` builds those paths after the `test` profile has set `results_root`. The `--databases_root` override keeps the stub downloads away from `tests/data/databases`, which holds the empty placeholder files read by the other steps; `.gitignore` ignores anything else written there, so the files of a run that forgets the override stay out of git. The six steps publish 104 files. What each test covers, the situations tested by hand and the real-data checks are listed in [`tests/README.md`](tests/README.md).
+Everything lands in `tests/results/`, including the Nextflow trace, report and timeline (`tests/results/pipeline_info/`), because `src/nextflow.config` builds those paths after the `test` profile has set `results_root`. The `--databases_root` override keeps the stub downloads away from `tests/data/databases`, which holds the empty placeholder files read by the other steps; `.gitignore` ignores anything else written there, so the files of a run that forgets the override stay out of git. The eight steps publish 119 files. What each test covers, the situations tested by hand and the real-data checks are listed in [`tests/README.md`](tests/README.md).
 
 ## Compute resources
 
@@ -266,7 +284,7 @@ Kraken2 loads its whole database into RAM unless `--kraken2_memory_mapping true`
 
 ## Reproducibility
 
-A rerun of the same input, with the same version of this repository, is meant to give the same tables. Tool versions are pinned in [`containers/versions.txt`](containers/versions.txt) and baked into the eight images. The base images (`debian:12-slim` for Dorado, micromamba for the others) are pinned by digest (the SHA-256 of one exact image, which, unlike a tag, cannot later point to another image), and their tags stay in `versions.txt` and in the image labels for readers. The main packages are pinned by version, but the packages they depend on (conda and apt dependencies) are still resolved when the image is built, so a rebuild months later can give a different image. For this reason each image records its full package list at build time (`/opt/conda/environment.lock` or `/opt/dpkg.lock`), against which a rebuild can be compared, and the built `.sif` files, with their SHA-256, are what to keep as the reproducible artifact instead of rebuilding them. The Nextflow manifest refuses versions older than 26.10.7, and a run on an untested release starts with a warning that shows how to run a tested one with `NXF_VER`. Dorado models are called by their exact names (never by aliases such as `sup`) from a folder downloaded once by the databases step. The databases step records the size and SHA-256 of every file it downloads (one combined hash per Dorado model folder) in the `db_manifest_<timestamp>.tsv` of that launch, and since a later launch skips the files already present, every manifest is worth keeping, not only the latest one. This record matters most for UHGG v3.0: MGnify publishes no checksums for it, so the manifest is the only record of the snapshot used. Every Nextflow execution also writes a trace, a report and a timeline to `pipeline_info/` inside the results folder, named after the step and the start time. Inside the pipeline, POD5 files and batch BAMs are processed in sorted order, and `PYTHONNOUSERSITE=1` stops Python packages installed in a user's home from leaking into the containers at run time.
+A rerun of the same input, with the same version of this repository, is meant to give the same tables. Tool versions are pinned in [`containers/versions.txt`](containers/versions.txt) and baked into the ten images. The base images (`debian:12-slim` for Dorado, micromamba for the others) are pinned by digest (the SHA-256 of one exact image, which, unlike a tag, cannot later point to another image), and their tags stay in `versions.txt` and in the image labels for readers. The main packages are pinned by version, but the packages they depend on (conda and apt dependencies) are still resolved when the image is built, so a rebuild months later can give a different image. For this reason each image records its full package list at build time (`/opt/conda/environment.lock` or `/opt/dpkg.lock`), against which a rebuild can be compared, and the built `.sif` files, with their SHA-256, are what to keep as the reproducible artifact instead of rebuilding them. The Nextflow manifest refuses versions older than 26.10.7, and a run on an untested release starts with a warning that shows how to run a tested one with `NXF_VER`. Dorado models are called by their exact names (never by aliases such as `sup`) from a folder downloaded once by the databases step. The databases step records the size and SHA-256 of every file it downloads (one combined hash per Dorado model folder) in the `db_manifest_<timestamp>.tsv` of that launch, and since a later launch skips the files already present, every manifest is worth keeping, not only the latest one. This record matters most for UHGG v3.0: MGnify publishes no checksums for it, so the manifest is the only record of the snapshot used. Every Nextflow execution also writes a trace, a report and a timeline to `pipeline_info/` inside the results folder, named after the step and the start time. Inside the pipeline, POD5 files and batch BAMs are processed in sorted order, and `PYTHONNOUSERSITE=1` stops Python packages installed in a user's home from leaking into the containers at run time.
 
 The images are not archived anywhere yet (the Dorado license limits use to research purposes, so whether its image may be archived publicly needs a license check), and the repository has no DOI (Digital Object Identifier, a permanent citable link) yet. Until then, the commit hash plus the manifest and the `pipeline_info` files are what identify an analysis.
 
@@ -292,7 +310,7 @@ With `--restrict_host_reads true`, the default in every profile, the four proces
 - [`docs/databases.md`](docs/databases.md): the database catalogue, the folder layout, the manifest and the known database issues.
 - [`docs/parameters.md`](docs/parameters.md): every parameter, its default and when to change it.
 - [`docs/outputs.md`](docs/outputs.md): every output folder, file and column (the data dictionary).
-- [`docs/downstream_analysis.md`](docs/downstream_analysis.md): how to use the tables in R, with the run as a batch term, how to read the MAG tables, and the roadmap (functional profiling).
+- [`docs/downstream_analysis.md`](docs/downstream_analysis.md): how to use the tables in R, with the run as a batch term, how to read the MAG tables, and how to use the function and methylation tables.
 - [`docs/methods_glossary.md`](docs/methods_glossary.md): plain explanation, technical name and decision metric for each procedure.
 - [`docs/references.md`](docs/references.md): the tools, databases and papers to cite.
 - [`tests/README.md`](tests/README.md): what the tests cover and how to run them.

@@ -22,7 +22,8 @@ The examples use a grouping variable called `group`, with the levels `control` (
 - [Power](#power)
 - [Limits of the data](#limits-of-the-data)
 - [MAG tables](#mag-tables)
-- [Roadmap: function (not in the pipeline yet)](#roadmap-function-not-in-the-pipeline-yet)
+- [Function tables](#function-tables)
+- [Methylation tables](#methylation-tables)
 - [Analysis choices to fix in advance](#analysis-choices-to-fix-in-advance)
 - [Sources](#sources)
 
@@ -509,7 +510,7 @@ For species-level differential abundance the bar is higher, since each species i
 - **Calibrated detection limits:** Without a mock community (for example ZymoBIOMICS D6331) and negative controls in the same runs, the Kraken2 confidence, the filter thresholds and the bleed-through between barcodes cannot be calibrated. The share of reads without a recognized barcode (`unclassified` in `barcode_counts.tsv`) shows that demultiplexing is imperfect, but the rate of reads assigned to the wrong barcode is unknown without controls, so a species near the 0.05% threshold cannot be told apart from bleed-through or from a classifier false positive.
 - **Fungi, viruses and residual human DNA:** The database is prokaryote-only with no human taxon.
 - **Family-level inference with bias invariance:** Family totals are descriptive (McLaren 2019).
-- **Strains or function:** A MAG joins the strains of a species into one sequence, so the MAG tables stop at species level, and functional profiling is on the roadmap (see [Roadmap: function](#roadmap-function-not-in-the-pipeline-yet)).
+- **Strains or function:** A MAG joins the strains of a species into one sequence, so the MAG tables stop at species level. What the community can do is in the tables of the function step (see [Function tables](#function-tables)).
 - **Direction or causation:** A cross-sectional comparison of groups cannot say whether a microbiome difference precedes, follows or merely accompanies the condition that defines the groups.
 - **Small effects:** Effects smaller than the detectable difference estimated in [Power](#power) are likely to be missed.
 - **A group effect separate from the run:** When `design_check.txt` reports group and run fully confounded, no analysis of these tables can separate the two.
@@ -525,9 +526,22 @@ The mags step writes tables with one row per genome (MAG, metagenome-assembled g
 
 Alpha diversity on MAG counts describes the recovered genomes and not the community, so richness and Shannon stay on the Kraken2 or sylph tables.
 
-## Roadmap: function (not in the pipeline yet)
+## Function tables
 
-The next layer asks what the community can do rather than who is in it (functional profiling). HUMAnN, the usual tool for this, is not validated for long reads, so the routes for ONT data are gene calls on the contigs of the mags step annotated with KofamScan or eggNOG-mapper 2.1.15, or DIAMOND searches on the reads with `-F 15` (a frameshift-aware mode that DIAMOND documents for error-prone nanopore reads). Either route gives a table of gene functions per sample, which Omixer-RPM turns into gut-brain modules (GBMs, defined in Valles-Colomer 2019) and gut metabolic modules (GMMs). The resource figures behind each choice are in the roadmap section of [`specification.md`](specification.md), and this layer does not change the count tables this document starts from.
+The function step writes tables with one row per KEGG ortholog (KO, a family of genes with the same job) and one column per sample, in the same shape as the species tables, so the functions of this guide read them after changing the file name. Two tables answer two questions:
+
+- **`ko_read_counts.tsv`:** Integer counts for the differential-abundance models, with the same precautions about composition, batch and prevalence. There are thousands of KOs, many more than species, so the correction for multiple tests weighs more, and a list of KOs chosen before the test, from the hypothesis of the study, has more power than the whole table.
+- **`ko_copies_per_genome.tsv`:** Copies of the gene in an average genome of the sample, for figures and for models of one gene at a time, where the number has a direct meaning (0.1 is about one genome in ten).
+
+*Gut-brain modules:* Valles-Colomer (2019) grouped KOs into modules that produce or degrade compounds with action on the nervous system (tryptophan, GABA, butyrate and others). The program of the group, Omixer-RPM, reads a table with one row per KO and one column per sample, for which `ko_mean_depth.tsv` or `ko_copies_per_genome.tsv` serve. We have not run it on these tables, and its license and that of the module definitions should be read before use.
+
+*Genes of interest:* In `target_copies_per_genome.tsv`, which has one row per gene of the list given to the step, a zero means that the gene was not assembled, or that no read of the sample reached it, which in a shallow sample is weak evidence of absence, so it is best read next to `genome_depth` in `function_summary.tsv`: with a depth of one genome of 5, a gene carried by one genome in twenty is expected at 0.25x, that is, only a quarter of its length in reads.
+
+*Function and taxonomy:* A difference in a function often repeats a difference in the species that carry it. `mag_ko_gene_counts.tsv` shows which MAGs have the gene, and the two results are then reported as one finding and not as two.
+
+## Methylation tables
+
+`motif_methylation_pct.tsv` has one row per motif of each MAG and one column per sample, with `NA` where the readings were too few. The unit is a percentage with a denominator that changes from sample to sample, so a test should use the counts of `motif_methylation.tsv` (`modified_calls` and `valid_calls`) in a binomial or beta-binomial model with the sample as the unit, and not the reads as if they were independent people. A bacterium with the enzyme usually methylates nearly every place of its motif, but the measured percentage stays below 100, in part because some readings are misclassified. On public stool reads (HAC v5.0.0), four motifs of one genome gave between 59% and 86%, and two halves of the same reads differed by less than 1 percentage point. Hence the values are compared between samples for the same motif, and not between motifs, and a drop in one sample can mean a mixture of strains with and without the enzyme.
 
 ## Analysis choices to fix in advance
 

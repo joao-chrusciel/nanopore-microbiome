@@ -17,13 +17,13 @@ We checked every DOI on 2026-10-26 (the HumGut entry, added later, on 2026-12-15
 - [Benchmarks and evidence](#benchmarks-and-evidence)
 - [Downstream statistics (R, outside the pipeline)](#downstream-statistics-r-outside-the-pipeline)
 - [Assembly and MAGs](#assembly-and-mags)
-- [Roadmap: functional profiling](#roadmap-functional-profiling)
+- [Function and methylation](#function-and-methylation)
 - [Project practices](#project-practices)
 - [Unverified points](#unverified-points)
 
 ## Workflow and containers
 
-The pipeline is a set of Nextflow processes, and each process runs inside one of eight Apptainer images (`dorado.sif`, `preprocessing.sif`, `profiling.sif`, `multiqc.sif` and, for the mags step, `assembly.sif`, `binning.sif`, `mag_quality.sif` and `gtdbtk.sif`). We split the images because of the license of dorado, a dependency conflict between MultiQC and NanoPlot and the size of the MAG tools, so each entry below says which image holds the tool. Keeping one tool group per image also means that updating one tool rebuilds only one image, limiting the chance of an unnoticed change elsewhere.
+The pipeline is a set of Nextflow processes, and each process runs inside one of ten Apptainer images (`dorado.sif`, `preprocessing.sif`, `profiling.sif`, `multiqc.sif` and, for the mags step, `assembly.sif`, `binning.sif`, `mag_quality.sif` and `gtdbtk.sif`). We split the images because of the license of dorado, a dependency conflict between MultiQC and NanoPlot and the size of the MAG tools, so each entry below says which image holds the tool. Keeping one tool group per image also means that updating one tool rebuilds only one image, limiting the chance of an unnoticed change elsewhere.
 
 ### Nextflow
 
@@ -503,9 +503,36 @@ Sereika M, Kirkegaard RH, Karst SM, Michaelsen TY, Sørensen EA, Wollenberg RD, 
 
 - **Supports:** no separate polishing step. R10.4 reads alone produced near-finished MAGs.
 
-## Roadmap: functional profiling
+## Function and methylation
 
-The pipeline does not annotate genes yet, and the references below support the functional layer planned next. None of these tools is in the current images.
+The references below support the function step, which annotates and counts the genes of the assembled sequences, and the methylation step, which finds the methylated motifs of each MAG.
+
+### KofamScan and KOfam
+
+Aramaki T, Blanc-Mathieu R, Endo H, Ohkubo K, Kanehisa M, Goto S, Ogata H. 2020. KofamKOALA: KEGG Ortholog assignment based on profile HMM and adaptive score threshold. *Bioinformatics* 36(7):2251-2252. https://doi.org/10.1093/bioinformatics/btz859
+
+- **Version used:** KofamScan 1.3.0 with the KOfam archive of 2026-10-01.
+- **Supports:** assigning KEGG orthologs with one score threshold per family, with accuracy comparable to the best tools in the paper.
+
+### MMseqs2 Linclust
+
+Steinegger M, Söding J. 2018. Clustering huge protein sequence sets in linear time. *Nature Communications* 9(1):2542. https://doi.org/10.1038/s41467-018-04964-5
+
+- **Version used:** MMseqs2 18-8cc5c (`easy-linclust`).
+- **Supports:** grouping nearly identical proteins before the annotation, in a time that grows in proportion to their number.
+
+### Single-copy ribosomal proteins
+
+Hug LA, Baker BJ, Anantharaman K, Brown CT, Probst AJ, Castelle CJ, et al. 2016. A new view of the tree of life. *Nature Microbiology* 1:16048. https://doi.org/10.1038/nmicrobiol.2016.48
+
+- **Supports:** the set of 16 ribosomal proteins whose median depth stands for one genome. The paper used them to build a tree, so their use as a ruler of genome copies is our choice, tested on public reads ([`pipeline_notes.md`](pipeline_notes.md#function_tables)).
+
+### modkit
+
+Oxford Nanopore Technologies. modkit. https://github.com/nanoporetech/modkit (documentation: https://software-docs.nanoporetech.com/modkit/)
+
+- **Version used:** 0.6.4.
+- **Supports:** the counts of modified bases per position, the confidence threshold (10th percentile by default) and the search for methylated motifs.
 
 ### Gut-brain and gut metabolic modules
 
@@ -513,8 +540,8 @@ Valles-Colomer M, Falony G, Darzi Y, Tigchelaar EF, Wang J, Tito RY, et al. 2019
 
 Vieira-Silva S, Falony G, Darzi Y, Lima-Mendez G, Garcia Yunta R, Okuda S, et al. 2016. Species-function relationships shape ecological properties of the human gut microbiome. *Nature Microbiology* 1(8):16088. https://doi.org/10.1038/nmicrobiol.2016.88
 
-- **Version planned:** Omixer-RPM (https://github.com/raeslab/omixer-rpm; no version number is shown for the program, not verified) with the gut-brain module definitions from https://github.com/raeslab/GBMs.
-- **Role:** turning a table of KEGG orthologs (KOs, gene families with a known function in the Kyoto Encyclopedia of Genes and Genomes) into module abundances: gut-brain modules (GBMs, Valles-Colomer 2019) and gut metabolic modules (GMMs, Vieira-Silva 2016). The KO table would come from annotating assemblies (KofamScan or eggNOG-mapper 2.1.15), because HUMAnN has no documented support for long reads. This is the layer that could connect the gut microbiome to neuroactive pathways, as Valles-Colomer 2019 did with depression and quality of life.
+- **Not in the pipeline:** the modules are calculated in R, from the KO table of the function step. The program is Omixer-RPM (https://github.com/raeslab/omixer-rpm; no version number is shown for the program, not verified) with the gut-brain module definitions from https://github.com/raeslab/GBMs.
+- **Role:** turning a table of KEGG orthologs (KOs, gene families with a known function in the Kyoto Encyclopedia of Genes and Genomes) into module abundances: gut-brain modules (GBMs, Valles-Colomer 2019) and gut metabolic modules (GMMs, Vieira-Silva 2016). The KO table comes from the function step, because HUMAnN has no documented support for long reads. This is the layer that could connect the gut microbiome to neuroactive pathways, as Valles-Colomer 2019 did with depression and quality of life.
 
 ## Project practices
 

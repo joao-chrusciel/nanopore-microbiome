@@ -48,6 +48,16 @@ The terms that recur throughout these notes start with the input: ONT (Oxford Na
   - [mag_taxonomy](#mag_taxonomy)
   - [mag_abundance](#mag_abundance)
   - [mag_tables](#mag_tables)
+- [Step 7: function](#step-7-function)
+  - [FUNCTION](#function)
+  - [genes](#genes)
+  - [ko_annotation](#ko_annotation)
+  - [target_genes](#target_genes)
+  - [gene_abundance](#gene_abundance)
+  - [function_tables](#function_tables)
+- [Step 8: methylation](#step-8-methylation)
+  - [METHYLATION](#methylation)
+  - [methylation](#methylation-1)
 - [Open points found while writing these notes](#open-points-found-while-writing-these-notes)
 
 ## Conventions shared by all modules
@@ -59,7 +69,7 @@ Every module follows the conventions below (error handling, collation, the awk d
 - The awk code sticks to POSIX features (the portable feature set every awk supports). On Debian-based images the default `awk` is usually mawk (general knowledge, not checked inside our images), and the awk and `join` logic was tested outside the images with both gawk and mawk. Hence we avoid the extensions of GNU awk (gawk), such as `gensub` or `asort`, and regular-expression interval braces such as `[0-9]{2}`, which some mawk builds do not support. A literal dot is written `[.]` instead of `\.`, which also saves one layer of backslash escaping between Groovy, bash and awk. One exception: READ_ACCOUNTING splits on `-F'.metrics_'`, where the dot matches any character; it still splits correctly because sample IDs cannot contain `.metrics_`.
 - Per-sample metrics are written as long three-column files (`sample`, `metric`, `value`) named `<sample>.metrics_<n>_<stage>.tsv`, where `<n>` orders the stages (1 dedup, 2 raw, 3 host, 4 clean, 5 kraken2). [read_accounting](#read_accounting) pivots them into one wide table, so a new metric only needs a new line in its own module.
 - Labels choose resources and images: `cpu_low`, `cpu_mid`, `cpu_high`, `kraken2`, `gtdbtk` and `gpu` set CPUs and memory, while `dorado`, `preprocessing`, `profiling`, `multiqc`, `assembly`, `binning`, `mag_quality` and `gtdbtk` pick the Apptainer image (see [nextflow](#nextflow) and [containers](#containers)). Tools always receive `${task.cpus}` as their thread count, never a separate thread parameter. The only setting chosen by process name instead of by label is the `withName` selector that restricts the files of BASECALL, DEMUX, MERGE_DEDUP and HOST_DEPLETION to their owner (see `restrict_host_reads` in [nextflow](#nextflow)).
-- Run outputs are published to `<results_root>/<run_id>/<step>/...` and study outputs to `<results_root>/study_<project_name>/`, with `params.publish_mode` (copy by default, hard link in the [slurm](#slurm) profile) and `overwrite: true`, so re-running a step replaces its published files. Databases are published to `<databases_root>/`, and only that step publishes with `move` (see [databases](#databases-1)). When the publish folder comes from a process input (the database kind and name in DOWNLOAD_DATABASE_FILE, `out_dir` in READ_ACCOUNTING, TAXPASTA_TABLES and SYLPH_MERGE), `publishDir` receives it as a closure (`publishDir path: { out_dir }`). The strict syntax parser, the default in Nextflow 26.10, evaluates a plain string in that position when the process is defined, before any input exists, and stops every step with `No such variable` (on 26.10.7, `nextflow lint` passed and the run still failed); the closure defers the path to each task. On Nextflow 26.10.7 the stub runs of the five steps publish the same files with the closure under both parsers. The study design files are the one exception to `publishDir`: `main.nf` writes them with `collectFile(storeDir: ...)`, so `publish_mode` does not apply to them (see the study design check in [main](#main)). Intermediate files that no later step reads, such as the batch BAM, the list of read IDs kept by host depletion and, by default, the deduplicated raw BAM, stay in `work/`; the temporary FASTQ files are deleted by the task that wrote them.
+- Run outputs are published to `<results_root>/<run_id>/<step>/...` and study outputs to `<results_root>/study_<project_name>/`, with `params.publish_mode` (copy by default, hard link in the [slurm](#slurm) profile) and `overwrite: true`, so re-running a step replaces its published files. Databases are published to `<databases_root>/`, and only that step publishes with `move` (see [databases](#databases-1)). When the publish folder comes from a process input (the database kind and name in DOWNLOAD_DATABASE_FILE, `out_dir` in READ_ACCOUNTING, TAXPASTA_TABLES and SYLPH_MERGE), `publishDir` receives it as a closure (`publishDir path: { out_dir }`). The strict syntax parser, the default in Nextflow 26.10, evaluates a plain string in that position when the process is defined, before any input exists, and stops every step with `No such variable` (on 26.10.7, `nextflow lint` passed and the run still failed); the closure defers the path to each task. On Nextflow 26.10.7 the stub runs of all steps publish the same files with the closure under both parsers. The study design files are the one exception to `publishDir`: `main.nf` writes them with `collectFile(storeDir: ...)`, so `publish_mode` does not apply to them (see the study design check in [main](#main)). Intermediate files that no later step reads, such as the batch BAM, the list of read IDs kept by host depletion and, by default, the deduplicated raw BAM, stay in `work/`; the temporary FASTQ files are deleted by the task that wrote them.
 - Steps hand over through the published folders, not through channels: preprocessing reads `basecalling/`, profiling reads `preprocessing/`, and study reads the profiling outputs of several runs. Deleting or moving a published folder therefore breaks the next step, while cleaning `work/` does not. Publishing replaces files of the same name but never deletes the files a new launch did not write, so profiling and study take their list of samples from `preprocessing/reports/read_accounting.tsv` instead of trusting every file in the folders (see the sample manifest in [main](#main)).
 - Every process except BARCODE_REPORT, CROSS_SAMPLE_DUPLICATES, READ_ACCOUNTING and MAG_TABLES has a `stub:` block that writes empty or minimal placeholder files, so a `-stub-run` with the test profile exercises the wiring without containers, GPUs (graphics processing units) or data (see [test](#test)). MAG_TABLES has no stub either, and runs its Python script. The other three need only shell tools (awk, `sort`, `join`, `grep`), so the stub test runs their real code on the placeholder files written by the other stubs.
 
@@ -69,9 +79,9 @@ Every module follows the conventions below (error handling, collation, the awk d
 
 File: `src/main.nf`
 
-`main.nf` is the entry workflow: it first compares the running Nextflow release with the releases the pipeline was tested on (26.10.7 and 26.10.8) and, on any other release, logs a warning that shows how to run a tested one by starting the command with `NXF_VER=26.10.7` (`NXF_VER=26.10.7 nextflow run ...`), which makes Nextflow download that release once and leaves the installed one unchanged; releases older than 26.10.7 never get this far, because the manifest refuses them (see [nextflow](#nextflow)). It then reads `--step`, which must be one of `databases`, `basecalling`, `preprocessing`, `profiling`, `study` or `mags`, and stops with an error that names the valid values otherwise. Before the step starts, `reportsFolder()` reads the path of the trace that Nextflow is writing from the session configuration (`workflow.session.config`, a field missing from the documented list of `workflow` properties, so a release without it skips the check) and compares its folder with `<results_root>/pipeline_info`; the two differ when `results_root` comes from a config file given with `-c` (see [nextflow](#nextflow)), and a warning then names both folders and points to the command line or the parameter file. Finally, `main.nf` prints a parameter banner for the step and calls the matching sub-workflow. The six steps are separate Nextflow launches, run one after the other, and each one reads what the previous one published.
+`main.nf` is the entry workflow: it first compares the running Nextflow release with the releases the pipeline was tested on (26.10.7 and 26.10.8) and, on any other release, logs a warning that shows how to run a tested one by starting the command with `NXF_VER=26.10.7` (`NXF_VER=26.10.7 nextflow run ...`), which makes Nextflow download that release once and leaves the installed one unchanged; releases older than 26.10.7 never get this far, because the manifest refuses them (see [nextflow](#nextflow)). It then reads `--step`, which must be one of `databases`, `basecalling`, `preprocessing`, `profiling`, `study`, `mags`, `function` or `methylation`, and stops with an error that names the valid values otherwise. Before the step starts, `reportsFolder()` reads the path of the trace that Nextflow is writing from the session configuration (`workflow.session.config`, a field missing from the documented list of `workflow` properties, so a release without it skips the check) and compares its folder with `<results_root>/pipeline_info`; the two differ when `results_root` comes from a config file given with `-c` (see [nextflow](#nextflow)), and a warning then names both folders and points to the command line or the parameter file. Finally, `main.nf` prints a parameter banner for the step and calls the matching sub-workflow. The eight steps are separate Nextflow launches, run one after the other, and each one reads what the previous one published.
 
-The on/off parameters are read as `params.<name>.toString().toBoolean()`, because the strict syntax parser, the default since Nextflow 26.10, delivers every value typed on the command line as text, and the text `false` counts as true in a condition. With the plain `params.<name>`, `--enable_sylph false` still ran sylph and `--enable_gtdbtk false` still ran GTDB-Tk. The older parser and the parameter files (`-params-file`) deliver a true boolean and were not affected.
+The on/off parameters are read as `params.<name>.toString().toBoolean()`, because the strict syntax parser, the default since Nextflow 26.10, delivers every value typed on the command line as text, and the text `false` counts as true in a condition. With the plain `params.<name>`, `--enable_sylph false` still ran sylph and `--enable_gtdbtk false` still ran GTDB-Tk. The older parser and the parameter files (`-params-file`) deliver a true boolean and were not affected. Numbers arrive as text too, so those that enter a calculation are converted in `main.nf` (`as BigDecimal`).
 
 Derived default paths: any path left empty on the command line or in the parameter file is built from three roots (`data_root`, `results_root`, `databases_root`) and the database names, so the parameter files only need names:
 
@@ -257,7 +267,7 @@ Gotchas:
 
 Files: `containers/dorado.def`, `containers/preprocessing.def`, `containers/profiling.def`, `containers/multiqc.def`, `containers/assembly.def`, `containers/binning.def`, `containers/mag_quality.def`, `containers/gtdbtk.def`, `containers/versions.txt`
 
-Eight Apptainer definition files (`.def`), built into `.sif` images under `images/`. Every tool version and the digests of the two base images live in `versions.txt`, and the definition files only reference them through `{{ NAME }}` placeholders. The build command is `apptainer build --build-arg-file containers/versions.txt --warn-unused-build-args images/<name>.sif containers/<name>.def`, which needs Apptainer 1.2.0 or later.
+Ten Apptainer definition files (`.def`), built into `.sif` images under `images/`. Every tool version and the digests of the two base images live in `versions.txt`, and the definition files only reference them through `{{ NAME }}` placeholders. The build command is `apptainer build --build-arg-file containers/versions.txt --warn-unused-build-args images/<name>.sif containers/<name>.def`, which needs Apptainer 1.2.0 or later.
 
 | Image | Base | Contents | Used by |
 |---|---|---|---|
@@ -269,6 +279,8 @@ Eight Apptainer definition files (`.def`), built into `.sif` images under `image
 | `binning.sif` | the same micromamba base | semibin 2.6.2, procps-ng 4.0.6 | BIN_CONTIGS |
 | `mag_quality.sif` | the same micromamba base | checkm2 1.1.0, galah 0.8.0, barrnap 1.10.6, trnascan-se 2.0.13, procps-ng 4.0.6 | CHECKM2, DEREPLICATE, RNA_GENES, MAG_TABLES |
 | `gtdbtk.sif` | the same micromamba base | gtdbtk 2.9.0, procps-ng 4.0.6 | GTDBTK_CLASSIFY |
+| `function.sif` | the same micromamba base | pyrodigal 3.7.1, mmseqs2 18.8cc5c, kofamscan 1.3.0, diamond 2.2.8, bedtools 2.31.1, samtools 1.24, python 3.12, procps-ng 4.0.6 | PREDICT_GENES, CLUSTER_PROTEINS, ANNOTATE_KO, SEARCH_TARGETS, GENE_COVERAGE, FUNCTION_TABLES |
+| `methylation.sif` | the same micromamba base | ont-modkit 0.6.4, minimap2 2.31, samtools 1.24, bedtools 2.31.1, python 3.12, procps-ng 4.0.6 | ALIGN_MODBAM, COMMON_THRESHOLDS, FIND_MOTIFS, MOTIF_CALLS, METHYLATION_TABLES |
 
 Inputs: `versions.txt` and the `.def` files. Outputs: `images/<name>.sif`, read by the image labels.
 
@@ -598,7 +610,7 @@ Gotchas:
 
 - Kraken2 and sylph read the same clean FASTQ and run independently. Kraken2 is the source of read counts; sylph is a cross-check and cannot give read counts for long reads.
 - MultiQC runs only here, so the preprocessing QC (barcodes, seqkit, Hostile, NanoPlot) becomes visible in one report after profiling.
-- Profiling counts reads against reference genomes only. The genomes rebuilt from the samples (MAGs) belong to the [mags step](#step-6-mags), and functional profiles are on the roadmap.
+- Profiling counts reads against reference genomes only. The genomes rebuilt from the samples (MAGs) belong to the [mags step](#step-6-mags), and the functional profile to the [function step](#step-7-function).
 
 ### kraken2
 
@@ -831,6 +843,116 @@ Gotchas:
 
 - The process has no stub, so the stub test runs the real script on the placeholder files written by the other stubs.
 - `quality_class` follows MIMAG: a genome with more than 90% completeness and less than 5% contamination but without the RNA genes is `medium`, and `near_complete` still marks it.
+
+## Step 7: function
+
+### FUNCTION
+
+File: `src/sub_workflows/FUNCTION.nf`
+
+Predicts the genes of every contig assembled by the mags step, inside and outside the MAGs, annotates them with KEGG orthologs (KOs), searches the genes of interest when they are given, and measures each gene in each sample. The order is: [genes](#genes) (prediction and clustering), [ko_annotation](#ko_annotation), [target_genes](#target_genes), [map_reads](#map_reads) of every sample against all contigs, [gene_abundance](#gene_abundance) and [function_tables](#function_tables).
+
+Runs when: `--step function`, after `--step mags` with the same `--study_runs` and `--project_name`. It stops when the contigs of a sample are missing.
+
+Gotchas:
+
+- The genes come from the contigs and not from the reads, because a gene call on a single read breaks at every inserted or deleted base, while a contig averages the errors of the reads that cover it. The cost is that a gene too shallow to be assembled in any sample is not in the tables, even when a few reads carry it. DIAMOND on the reads with its frameshift option (`-F 15`) would find those, with more false matches and a longer search, and stays as an alternative for a question about rare genes.
+- HUMAnN, the usual program for functional profiles, was not used because it has no documented support for long reads.
+- All contigs enter the reference, and not only those in MAGs, since the genes of species without a MAG are part of the community too. The column `mag` of `genes.tsv.gz` allows the restriction afterwards.
+
+### genes
+
+File: `src/modules/genes.nf`
+
+- PREDICT_GENES (`cpu_mid`, function image) finds the protein-coding genes of each assembly with pyrodigal 3.7.1, which runs the algorithm of Prodigal, in the mode for mixtures of organisms (`-p meta`).
+- CLUSTER_PROTEINS (`cpu_high`) groups nearly identical proteins, so that a gene assembled in ten samples is annotated once. *Technically:* `mmseqs easy-linclust` (MMseqs2 18) at 95% identity, with the shorter protein aligned over at least 80% of the longer one (`--cov-mode 1`).
+
+Gotchas:
+
+- The clusters only save annotation time, since every gene keeps its own position and coverage and receives the KO of the protein that represents its cluster.
+
+### ko_annotation
+
+File: `src/modules/ko_annotation.nf`
+
+ANNOTATE_KO (`cpu_high`, function image) compares each protein with a profile of every KO, that is, a statistical model of which amino acids are expected at each position of that family, and accepts the KO when the score passes the threshold calculated for that family. *Technically:* KofamScan 1.3.0 with the KOfam release named in `kofam_db_name` and its own adaptive thresholds (Aramaki 2020), in blocks of `kofam_proteins_per_task` proteins.
+
+Gotchas:
+
+- The threshold differs between families because families differ in length and in how much they vary, so one e-value for all of them would accept wrong hits in some and lose true ones in others.
+- When a protein passes the threshold of more than one KO, the one with the highest score enters the tables and the others stay in `other_kos`, so a gene is never counted twice.
+- eggNOG-mapper annotates more genes, but its database is larger and mixes several vocabularies, while gut-brain modules and gut metabolic modules are written in KOs.
+- Academic users may use the KEGG website freely, and non-academic use of KEGG requires a commercial license, according to its legal page (https://www.kegg.jp/kegg/legal.html), which does not mention KOfam by name.
+- We have not run this module with the real KOfam yet, only with a small set of profiles built for the test (see [`tests/README.md`](../tests/README.md)).
+
+### target_genes
+
+File: `src/modules/target_genes.nf`
+
+SEARCH_TARGETS (`cpu_mid`, function image) compares the predicted proteins with the sequences given in `--target_proteins` (DIAMOND 2.2.8, `blastp --very-sensitive`) and keeps the best match of each protein with at least `target_min_identity` identity, over at least `target_min_coverage` of both sequences. The genes of interest can also be given as KOs in `--target_kos`, which needs no search, since the KOs are already annotated.
+
+Gotchas:
+
+- 50% identity over 80% of the length is a working value and not a rule: it usually keeps proteins of the same family, but the function can change above it and stay the same below it. A target with close relatives that do another job needs a higher value, chosen for that protein. The identity of each match is in `target_genes.tsv`, so a stricter cut can be applied without running the step again.
+- When a KO exists for the target, `--target_kos` is the safer route, because its threshold was calculated for that family.
+
+### gene_abundance
+
+File: `src/modules/gene_abundance.nf`
+
+- GENE_REFERENCE (`cpu_low`, assembly image) joins the contigs of every assembly in one file, and MAP_TO_CONTIGS aligns the reads of each sample to it.
+- GENE_COVERAGE (`cpu_low`, function image) counts, for each gene, the reads that overlap it and the bases they cover, after dropping the alignments with less than `gene_min_read_identity` identity. *Technically:* `samtools view -e '[de] <= 0.10'`, `bedtools intersect -sorted -wo` and a sum in awk.
+
+Gotchas:
+
+- Bases are used and not only reads, because a long read may cover ten genes entirely or touch one by its tip, and both would count as one read.
+- The same gene can be present several times in the reference, once for each assembly that recovered it. Each read goes to one copy, and the tables add all the copies with the same KO, so the sum is not affected.
+- `samtools bedcov` gives the same numbers, but took 38 seconds for 118,000 genes where this route took 2.4.
+
+### function_tables
+
+Files: `src/modules/function_tables.nf`, `src/bin/function_tables.py`
+
+FUNCTION_TABLES (`cpu_mid`, function image) joins the genes, the KOs, the targets and the coverage into the tables described in [`outputs.md`](outputs.md#function-outputs).
+
+Gotchas:
+
+- *Copies per genome:* The depth of each KO is divided by the median depth of 16 ribosomal proteins found once in nearly every bacterium and archaeon, the set that Hug (2016) used to build the tree of life. The median resists one protein that was missed or doubled. In a test with 60,000 and 40,000 reads of a public human stool, the 16 proteins gave between 0.76 and 1.26 copies per genome, where 1 is expected, and other genes that are usually single gave 0.45 to 1.26, so with few reads a difference below about twofold between two samples may be noise.
+- The proteins are found by their names in the KO list, not by fixed identifiers, and the step stops when fewer than half of them are in the list.
+- The table of KOs per sample is the input that module tools expect, and gut-brain modules (Valles-Colomer 2019) are calculated from it in R, outside the pipeline, since they are a choice of the analysis (see [`downstream_analysis.md`](downstream_analysis.md#function-tables)).
+
+## Step 8: methylation
+
+### METHYLATION
+
+File: `src/sub_workflows/METHYLATION.nf`
+
+Turns the methylation tags that basecalling wrote on each read into tables per genome and per sample. The reads of each sample are aligned to all MAGs, one confidence threshold is chosen for the study, the methylated motifs of each MAG are searched with the reads of all samples together, and each motif is then measured in each sample.
+
+Runs when: `--step methylation`, after `--step mags` with the same `--study_runs` and `--project_name`. It reads `bam_clean/*.clean.bam`, because the FASTQ files have no tags.
+
+Gotchas:
+
+- The motifs are searched with all samples together and measured sample by sample, in the same way as the MAGs, because a list of motifs made for each sample would confuse a motif that is absent with a motif that was not covered.
+- A difference in the methylation of one motif between groups usually means that different strains live in them, each with its own enzymes, and not that one bacterium was regulated differently. The table shows the difference, and separating the two explanations needs the genes of the methyltransferases.
+
+### methylation
+
+Files: `src/modules/methylation.nf`, `src/bin/methylation_tables.py`
+
+- ALIGN_MODBAM (`cpu_mid`, methylation image) aligns the reads of one sample to the MAGs carrying the tags `MM`, `ML` and `MN` along, drops the alignments with less than `mag_min_read_identity` identity, and measures the confidence below which the worst `methylation_filter_percentile` percent of the calls fall. *Technically:* `samtools fastq -T`, `minimap2 -y` and `modkit modbam sample-probs` (modkit 0.6.4).
+- COMMON_THRESHOLDS (`cpu_low`) takes the median of the samples for each base.
+- FIND_MOTIFS (`cpu_mid`) joins the reads of all samples on one MAG, counts the modified and unmodified readings of each position (`modkit pileup`) and searches for the short sequences that explain the methylated ones (`modkit motif search`).
+- MOTIF_CALLS (`cpu_mid`) counts the readings of one sample at the positions of the motifs.
+- METHYLATION_TABLES (`cpu_low`) writes the tables described in [`outputs.md`](outputs.md#methylation-outputs).
+
+Gotchas:
+
+- The same confidence threshold is applied to all samples on purpose, because by default modkit estimates a threshold for each file, so a sample with worse signal would keep less confident calls than the others, and its methylation would not be comparable. `call_thresholds.tsv` keeps the value of each sample, where a sample far from the median deserves attention.
+- `modkit pileup` refuses `--include-bed` without `--modified-bases`, so the modifications are read from the tags of the first 200 reads instead of being written in the code, and a study basecalled with other models works too.
+- The motif search of modkit has two phases, a first one that refines the most evident patterns and a second one that tries every short seed, and the second is off by default here (`--skip-search`, turned on by `motif_exhaustive_search`). On a public genome of 2.8 Mb with 8x of coverage, the first phase found four motifs in about 1.5 minutes with 2 threads, while with the second phase the search had not ended after 20 minutes with 3 threads. The price, stated by modkit itself, is less sensitivity, so a rare motif may be missed. A time limit (`--search-timeout`) was not used because the result would then depend on the speed of the machine.
+- COMMON_THRESHOLDS and METHYLATION_TABLES have no stub, so the stub test runs their real code.
+- The coverage threshold counts the readings of all samples together, so a species at 1% of the DNA needs several samples to reach 5 readings per position, and the motifs, like the MAGs, describe the dominant species.
 
 ## Open points found while writing these notes
 

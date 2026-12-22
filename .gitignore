@@ -48,6 +48,8 @@ desktop.ini
 !/tests/data/databases/dorado_models/.gitkeep
 !/tests/data/databases/gtdbtk/gtdbtk_r232/metadata/metadata.txt
 !/tests/data/databases/host/human-t2t-hla-argos985.mmi
+!/tests/data/databases/kofam/kofam_2026-10-01/prokaryote.hal
+!/tests/data/databases/kofam_list/kofam_2026-10-01/ko_list.gz
 !/tests/data/databases/kraken2/human-gut_v3.0/hash.k2d
 !/tests/data/databases/kraken2/human-gut_v3.0/taxonomy/names.dmp
 !/tests/data/databases/kraken2/human-gut_v3.0/taxonomy/nodes.dmp

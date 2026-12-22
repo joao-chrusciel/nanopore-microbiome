@@ -1,0 +1,13 @@
+project_name: "human_stool"
+step: "function"
+protein_cluster_identity: 95
+protein_cluster_coverage: 80
+kofam_db_name: "kofam_2026-10-01"
+kofam_profile_set: "prokaryote"
+kofam_proteins_per_task: 100000
+mag_map_preset: "lr:hq"
+gene_min_read_identity: 90
+target_proteins: null
+target_kos: null
+target_min_identity: 50
+target_min_coverage: 80

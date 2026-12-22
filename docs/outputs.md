@@ -2,7 +2,7 @@
 
 This file describes every file that `nanopore-microbiome` v0.1.0 writes, where it lands and what each column means. We wrote it as a codebook (a data dictionary for every table), so that a researcher who did not run the pipeline can open any output and interpret it using only this file. How to run the steps is in the [README](../README.md), the reasons behind each module are in [`pipeline_notes.md`](pipeline_notes.md), and the procedures are glossed one by one in [`methods_glossary.md`](methods_glossary.md).
 
-The pipeline starts from the raw signal that an Oxford Nanopore Technologies (ONT) sequencer writes to POD5 files (ONT's raw signal format) and ends with tables of read counts per bacterial taxon for each sample. It runs in five steps chosen with `--step` (`databases`, `basecalling`, `preprocessing`, `profiling` and `study`), and the sections below follow that order, so any number in a table can be traced back to the step that produced it.
+The pipeline starts from the raw signal that an Oxford Nanopore Technologies (ONT) sequencer writes to POD5 files (ONT's raw signal format) and ends with tables of read counts per bacterial taxon for each sample. It runs in eight steps chosen with `--step` (`databases`, `basecalling`, `preprocessing`, `profiling`, `study`, `mags`, `function` and `methylation`), and the sections below follow that order, so any number in a table can be traced back to the step that produced it.
 
 The pipeline has not yet run end to end on real data, so its tables have only been produced by the stub test, a run in which each tool is replaced by a placeholder command that writes empty files, or files with only a header and at most a few made-up rows (the three processes that build our own tables, `barcode_counts.tsv`, `cross_sample_duplicates.tsv` and `read_accounting.tsv`, are the exception, running their real code on those placeholders), and by a set of scenario tests of single checks, such as a stale FASTQ left by an earlier execution or a samplesheet barcode with no basecalling output. Hence the column lists below come from reading the code, not from real output. The few points we could not confirm this way are collected in [Facts to confirm on the first real run](#facts-to-confirm-on-the-first-real-run).
 
@@ -16,6 +16,8 @@ The pipeline has not yet run end to end on real data, so its tables have only be
 1. [Profiling outputs](#profiling-outputs)
 1. [Study outputs](#study-outputs)
 1. [MAG outputs](#mag-outputs)
+1. [Function outputs](#function-outputs)
+1. [Methylation outputs](#methylation-outputs)
 1. [Pipeline information](#pipeline-information)
 1. [Database manifest](#database-manifest)
 1. [Table for each analysis](#table-for-each-analysis)
@@ -629,6 +631,66 @@ The tables are raw, with no presence filter, in the same way as the Kraken2 tabl
 | `reports/mapping_summary.tsv` | One row per sample and reference: `sample_id`, `reference` (`catalogue`, the contigs of all single-sample assemblies together; `coassembly`; or `mags`), `reads`, `mapped_reads` and `mapped_pct`, before the identity filter of the abundance tables |
 
 `mapped_pct` against `catalogue` and `coassembly` says how much of the community was assembled at all, and the `unmapped` row of `mag_relative_abundance_pct.tsv` says how much of it is represented by a MAG. The reads outside the MAGs are not lost, since the Kraken2 tables count them, which is the reason to keep both views.
+
+## Function outputs
+
+**Path:** `<results_root>/study_<project_name>/function/`.
+
+The function step asks what the community is able to do, and for that it predicts the genes on the contigs of the mags step, gives each gene a KEGG ortholog when one fits (a KO, that is, a family of genes that do the same job in different organisms), and measures every gene in every sample from its clean reads. A gene in these tables is DNA, so the tables show the capacity of the community and not which genes were active.
+
+### Gene tables
+
+| File | Content |
+|---|---|
+| `genes/genes.tsv.gz` | One row per predicted gene: `gene`, `contig`, `start`, `end`, `strand`, `partial` (`00` for a complete gene, `10`, `01` or `11` when its left end, its right end or both are cut by the end of the contig), `representative` (the gene that stands for its cluster in the annotation), `ko` and `ko_score` (best KO above the threshold of its family), `other_kos` (other KOs above their thresholds) and `mag` (`NA` for contigs outside the MAGs) |
+| `genes/representatives.faa.gz` | Protein sequence of each cluster representative |
+| `tables/ko_definitions.tsv` | One row per KO found: `ko`, `definition`, `genes` (number of genes with it) and `single_copy_marker` (`yes` for the ribosomal proteins that measure the number of genomes) |
+| `tables/mag_ko_gene_counts.tsv` | Number of genes with each KO (rows) in each MAG (columns), written when at least one MAG has an annotated gene |
+
+### KO tables
+
+Three tables have one row per KO and one column per sample.
+
+| File | Value | Use |
+|---|---|---|
+| `tables/ko_read_counts.tsv` | Alignments of the sample to the genes of the KO | Integer counts for the differential-abundance models |
+| `tables/ko_mean_depth.tsv` | Sum, over the genes of the KO, of the mean number of times each base was sequenced | Input for module tools and for other normalizations |
+| `tables/ko_copies_per_genome.tsv` | Depth of the KO divided by the depth of one genome | Comparison between samples and figures |
+
+*Copies per genome:* The value says how many copies of the gene an average genome of that community carries, so 0.10 means about one genome in ten, if each carrier has one copy. The depth of one genome is the median depth of 16 ribosomal proteins that almost every bacterium has exactly once. A percentage of the reads would not answer this, because a community with larger genomes dilutes every gene. The value is `NA` for a sample in which more than half of these proteins were not found.
+
+A read long enough to cover three genes counts once for each of them, so the columns of `ko_read_counts.tsv` do not add up to the number of reads.
+
+### Target gene tables
+
+Written only with `--target_proteins` or `--target_kos`.
+
+| File | Content |
+|---|---|
+| `tables/target_genes.tsv` | One row per target and gene found: `target`, `gene`, `evidence` (`sequence`, `ko` or both), `target_sequence`, `identity_pct`, `target_coverage_pct`, `ko`, `contig` and `mag` |
+| `tables/target_read_counts.tsv`, `tables/target_copies_per_genome.tsv` | The same two measures of the KO tables, one row per target and one column per sample; a target that was not found stays as a row of zeros |
+
+### Function summary
+
+`reports/function_summary.tsv` has one row per sample: `reads`, `mapped_reads` and `mapped_pct` (before the identity filter), `genes_covered`, `annotated_depth_pct` (share of the gene depth that has a KO), `genome_depth` (median depth of the ribosomal proteins), `single_copy_kos_found` and `single_copy_kos_searched`. A low `mapped_pct` or a `genome_depth` near zero says that the sample is too shallow for the tables to be read alone.
+
+## Methylation outputs
+
+**Path:** `<results_root>/study_<project_name>/methylation/`.
+
+Bacteria mark their own DNA by adding a methyl group to one base of a short sequence (a motif), usually every time it appears in the genome, and Dorado recognizes these marks in the electrical signal. The methylation step finds the marked motifs of each MAG and measures, in each sample, how many of the readings of those positions are methylated. Three modifications are called with the default models: 6mA (on adenine), 5mC and 4mC (on cytosine).
+
+| File | Content |
+|---|---|
+| `tables/motifs.tsv` | One row per motif found in a MAG: `mag`, `taxonomy`, `modification`, `mod_code`, `motif`, `offset` (position of the marked base in the motif, starting at 0), `frac_mod`, `high_count`, `low_count` and `mid_count` |
+| `tables/motif_methylation.tsv` | One row per sample and motif: `sites_covered`, `valid_calls` (readings that passed the confidence threshold), `modified_calls` and `methylation_pct` |
+| `tables/motif_methylation_pct.tsv` | The same percentages with one row per motif and one column per sample; `NA` where the sample has fewer than `motif_min_calls` valid readings |
+| `tables/mag_modification.tsv` | One row per MAG and modification, over all the positions of the genome and not only the motifs: `positions_covered`, `valid_calls`, `modified_calls` and `modified_pct` |
+| `reports/call_thresholds.tsv` | Confidence threshold of each sample and base, and the median that was applied to all samples |
+
+*Reading a motif:* `GGAAAC` with offset 4 and `frac_mod` 0.99 means that the fifth base of the motif is methylated at almost every place where the motif occurs. `high_count` is the number of places with more than 60% of the readings methylated, `low_count` those with less than 20%, `mid_count` those in between, and `frac_mod` is high / (high + low).
+
+*Limits:* The motifs are searched with the reads of all samples together, so a motif that only one strain methylates can fall in the middle range and be missed. A MAG with little coverage or few contigs may have no row in `motifs.tsv`, which means that the search had too few positions, and not that the species has no methylation. A few percent of modified calls outside the motifs are expected from errors of the model, so a low value in `mag_modification.tsv` is not evidence of methylation.
 
 ## Pipeline information
 

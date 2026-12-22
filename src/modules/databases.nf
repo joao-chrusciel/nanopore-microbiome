@@ -100,7 +100,7 @@ process DOWNLOAD_REFERENCE_TAR {
         case "${checksum_type}" in
             md5)    echo "${checksum}  archive.tar.gz" | md5sum --check --status ;;
             sha256) echo "${checksum}  archive.tar.gz" | sha256sum --check --status ;;
-            sha256_of_file) ;;
+            sha256_of_file|none) ;;
             *)      echo "[DOWNLOAD_REFERENCE_TAR] ERROR: unknown checksum type '${checksum_type}'" >&2; exit 1 ;;
         esac
 
@@ -113,11 +113,19 @@ process DOWNLOAD_REFERENCE_TAR {
             echo "${checksum}  ${name}/${file_path}" | sha256sum --check --status
         fi
 
-        find "${name}" -type f | sort | while IFS= read -r f; do
+        find "${name}" -type f | LC_ALL=C sort > file_list.txt
+        if [ "\$(wc -l < file_list.txt)" -gt 1000 ]; then
             printf "%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n" \\
-                "${kind}" "${name}" "\${f#${name}/}" "${url}" \\
-                "\$(stat -c %s "\$f")" "\$(sha256sum "\$f" | cut -d ' ' -f 1)" "${checksum_type}"
-        done > "reference_${task.index}.manifest.tsv"
+                "${kind}" "${name}" "all files" "${url}" \\
+                "\$(du -sb "${name}" | cut -f 1)" \\
+                "\$(tr '\\n' '\\0' < file_list.txt | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)" "${checksum_type}"
+        else
+            while IFS= read -r f; do
+                printf "%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n" \\
+                    "${kind}" "${name}" "\${f#${name}/}" "${url}" \\
+                    "\$(stat -c %s "\$f")" "\$(sha256sum "\$f" | cut -d ' ' -f 1)" "${checksum_type}"
+            done < file_list.txt
+        fi > "reference_${task.index}.manifest.tsv"
         """
 
     stub:
