@@ -518,30 +518,27 @@ For species-level differential abundance the bar is higher, since each species i
 
 ## MAG tables
 
-The mags step writes tables with one row per genome (MAG, metagenome-assembled genome) and one column per sample, in the same shape as the Kraken2 tables, so the functions of this guide that take a count matrix also take `mag_read_counts.tsv` ([`outputs.md`](outputs.md#mag-outputs)). Three differences change how they are read:
+The mags step writes tables with one row per genome (MAG, metagenome-assembled genome) and one column per sample, in the same shape as the Kraken2 tables, described file by file in [`outputs.md`](outputs.md#mag-outputs). This guide does not propose an analysis for them, and the points below only say what the numbers contain:
 
-- **Partial community:** Only the dominant species become MAGs, so the counts cover part of the reads. The `mapped_pct` column of `reports/mapping_summary.tsv` shows how much of each sample aligned to the MAGs, and the relative abundances in `mag_relative_abundance_pct.tsv` include the row `unmapped`, so they can be compared between samples only when this share is similar.
-- **Presence by covered fraction:** A few reads can align to a genome through a region shared with another species. Hence we call a MAG present when a minimum share of its sequence is covered (`mag_covered_fraction.tsv`), instead of when its count is above zero. In a sample of low depth the covered fraction falls for every genome, so the limit should be fixed before testing and reported.
-- **Same samples, two uses:** The MAGs come from the same samples in which they are later compared, so a species abundant in one group is more likely to be rebuilt. The group labels never enter the step, but a species with no MAG is not absent, and its place is in the Kraken2 tables.
-
-Alpha diversity on MAG counts describes the recovered genomes and not the community, so richness and Shannon stay on the Kraken2 or sylph tables.
+- **Partial community:** Only the dominant species become MAGs, so the counts cover part of the reads. The `mapped_pct` column of `reports/mapping_summary.tsv` shows how much of each sample aligned to the MAGs, and `mag_relative_abundance_pct.tsv` includes the row `unmapped`.
+- **Presence by covered fraction:** A few reads can align to a genome through a region shared with another species, so a count above zero does not mean that the genome is there. `mag_covered_fraction.tsv` gives the share of each genome that was covered, which also falls in samples of low depth.
+- **Origin of the genomes:** The MAGs come from the samples of the study, without using their groups. A species with no MAG is not absent, and its place is in the Kraken2 tables.
 
 ## Function tables
 
-The function step writes tables with one row per KEGG ortholog (KO, a family of genes with the same job) and one column per sample, in the same shape as the species tables, so the functions of this guide read them after changing the file name. Two tables answer two questions:
+The function step writes tables with one row per KEGG ortholog (KO, a family of genes with the same job) and one column per sample, in the same shape as the species tables, described in [`outputs.md`](outputs.md#function-outputs). As with the MAGs, no analysis is proposed here:
 
-- **`ko_read_counts.tsv`:** Integer counts for the differential-abundance models, with the same precautions about composition, batch and prevalence. There are thousands of KOs, many more than species, so the correction for multiple tests weighs more, and a list of KOs chosen before the test, from the hypothesis of the study, has more power than the whole table.
-- **`ko_copies_per_genome.tsv`:** Copies of the gene in an average genome of the sample, for figures and for models of one gene at a time, where the number has a direct meaning (0.1 is about one genome in ten).
+- **`ko_read_counts.tsv`:** Integer counts of alignments to the genes of each KO.
+- **`ko_mean_depth.tsv`:** Depth of each KO, the kind of table that programs of modules and pathways receive. The modules (for example gut-brain modules) are not calculated by the pipeline.
+- **`ko_copies_per_genome.tsv`:** Copies of the gene in an average genome of the sample (0.1 is about one genome in ten).
 
-*Gut-brain modules:* Valles-Colomer (2019) grouped KOs into modules that produce or degrade compounds with action on the nervous system (tryptophan, GABA, butyrate and others). The program of the group, Omixer-RPM, reads a table with one row per KO and one column per sample, for which `ko_mean_depth.tsv` or `ko_copies_per_genome.tsv` serve. We have not run it on these tables, and its license and that of the module definitions should be read before use.
-
-*Genes of interest:* In `target_copies_per_genome.tsv`, which has one row per gene of the list given to the step, a zero means that the gene was not assembled, or that no read of the sample reached it, which in a shallow sample is weak evidence of absence, so it is best read next to `genome_depth` in `function_summary.tsv`: with a depth of one genome of 5, a gene carried by one genome in twenty is expected at 0.25x, that is, only a quarter of its length in reads.
-
-*Function and taxonomy:* A difference in a function often repeats a difference in the species that carry it. `mag_ko_gene_counts.tsv` shows which MAGs have the gene, and the two results are then reported as one finding and not as two.
+A zero means that the gene was not assembled or that no read of the sample reached it, which in a shallow sample is weak evidence of absence. The column `genome_depth` of `function_summary.tsv` shows how deep each sample is.
 
 ## Methylation tables
 
-`motif_methylation_pct.tsv` has one row per motif of each MAG and one column per sample, with `NA` where the readings were too few. The unit is a percentage with a denominator that changes from sample to sample, so a test should use the counts of `motif_methylation.tsv` (`modified_calls` and `valid_calls`) in a binomial or beta-binomial model with the sample as the unit, and not the reads as if they were independent people. A bacterium with the enzyme usually methylates nearly every place of its motif, but the measured percentage stays below 100, in part because some readings are misclassified. On public stool reads (HAC v5.0.0), four motifs of one genome gave between 59% and 86%, and two halves of the same reads differed by less than 1 percentage point. Hence the values are compared between samples for the same motif, and not between motifs, and a drop in one sample can mean a mixture of strains with and without the enzyme.
+The methylation step writes one row per motif of each MAG and one column per sample (`motif_methylation_pct.tsv`), with `NA` where the readings were too few, and the counts behind each percentage are in `motif_methylation.tsv` (`modified_calls` and `valid_calls`). The files are described in [`outputs.md`](outputs.md#methylation-outputs).
+
+A bacterium with the enzyme usually methylates nearly every place of its motif, but the measured percentage stays below 100, in part because some readings are misclassified. On public stool reads (HAC v5.0.0), four motifs of one genome gave between 59% and 86%, and two halves of the same reads differed by less than 1 percentage point. Hence a percentage is comparable between samples for the same motif, and not between motifs.
 
 ## Analysis choices to fix in advance
 

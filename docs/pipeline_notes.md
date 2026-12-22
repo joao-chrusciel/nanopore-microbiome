@@ -920,7 +920,7 @@ Gotchas:
 
 - *Copies per genome:* The depth of each KO is divided by the median depth of 16 ribosomal proteins found once in nearly every bacterium and archaeon, the set that Hug (2016) used to build the tree of life. The median resists one protein that was missed or doubled. In a test with 60,000 and 40,000 reads of a public human stool, the 16 proteins gave between 0.76 and 1.26 copies per genome, where 1 is expected, and other genes that are usually single gave 0.45 to 1.26, so with few reads a difference below about twofold between two samples may be noise.
 - The proteins are found by their names in the KO list, not by fixed identifiers, and the step stops when fewer than half of them are in the list.
-- The table of KOs per sample is the input that module tools expect, and gut-brain modules (Valles-Colomer 2019) are calculated from it in R, outside the pipeline, since they are a choice of the analysis (see [`downstream_analysis.md`](downstream_analysis.md#function-tables)).
+- The table of KOs per sample is the input that module tools expect, and gut-brain modules (Valles-Colomer 2019) are left out of the pipeline, since they are a choice of the analysis (see [`downstream_analysis.md`](downstream_analysis.md#function-tables)).
 
 ## Step 8: methylation
 
@@ -935,7 +935,6 @@ Runs when: `--step methylation`, after `--step mags` with the same `--study_runs
 Gotchas:
 
 - The motifs are searched with all samples together and measured sample by sample, in the same way as the MAGs, because a list of motifs made for each sample would confuse a motif that is absent with a motif that was not covered.
-- A difference in the methylation of one motif between groups usually means that different strains live in them, each with its own enzymes, and not that one bacterium was regulated differently. The table shows the difference, and separating the two explanations needs the genes of the methyltransferases.
 
 ### methylation
 
