@@ -78,6 +78,56 @@ process DOWNLOAD_KRAKEN2_TAR {
         """
 }
 
+process DOWNLOAD_REFERENCE_TAR {
+    publishDir path: { "${params.databases_root}/${kind}/" }, mode: 'move', overwrite: true, saveAs: { f -> f.endsWith('.manifest.tsv') ? null : f }
+    label 'cpu_mid'
+    label 'preprocessing'
+    tag "${name}"
+
+    input:
+        tuple val(kind), val(name), val(file_path), val(url), val(checksum_type), val(checksum)
+
+    output:
+        path "${name}/**",     emit: db, type: 'file'
+        path "*.manifest.tsv", emit: manifest
+
+    script:
+        """
+        set -euo pipefail
+
+        wget --quiet --tries 0 --retry-connrefused --waitretry=60 --continue -O archive.tar.gz "${url}"
+
+        case "${checksum_type}" in
+            md5)    echo "${checksum}  archive.tar.gz" | md5sum --check --status ;;
+            sha256) echo "${checksum}  archive.tar.gz" | sha256sum --check --status ;;
+            sha256_of_file) ;;
+            *)      echo "[DOWNLOAD_REFERENCE_TAR] ERROR: unknown checksum type '${checksum_type}'" >&2; exit 1 ;;
+        esac
+
+        mkdir "${name}"
+        tar --no-same-owner --strip-components=1 -xzf archive.tar.gz -C "${name}"
+        rm -f archive.tar.gz
+
+        test -e "${name}/${file_path}" || { echo "[DOWNLOAD_REFERENCE_TAR] ERROR: ${file_path} is not in the archive of ${name}" >&2; exit 1; }
+        if [ "${checksum_type}" = sha256_of_file ]; then
+            echo "${checksum}  ${name}/${file_path}" | sha256sum --check --status
+        fi
+
+        find "${name}" -type f | sort | while IFS= read -r f; do
+            printf "%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n" \\
+                "${kind}" "${name}" "\${f#${name}/}" "${url}" \\
+                "\$(stat -c %s "\$f")" "\$(sha256sum "\$f" | cut -d ' ' -f 1)" "${checksum_type}"
+        done > "reference_${task.index}.manifest.tsv"
+        """
+
+    stub:
+        """
+        mkdir -p "\$(dirname "${name}/${file_path}")"
+        touch "${name}/${file_path}"
+        printf "${kind}\\t${name}\\t${file_path}\\t${url}\\t0\\tstub\\t${checksum_type}\\n" > "reference_${task.index}.manifest.tsv"
+        """
+}
+
 process DOWNLOAD_HOST_INDEX {
     publishDir "${params.databases_root}/host/", mode: 'move', overwrite: true, saveAs: { f -> f.endsWith('.manifest.tsv') ? null : f }
     label 'cpu_high'

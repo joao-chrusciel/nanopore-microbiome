@@ -39,6 +39,15 @@ The terms that recur throughout these notes start with the input: ONT (Oxford Na
   - [multiqc](#multiqc)
 - [Step 5: study](#step-5-study)
   - [STUDY](#study)
+- [Step 6: mags](#step-6-mags)
+  - [MAGS](#mags)
+  - [assembly](#assembly)
+  - [map_reads](#map_reads)
+  - [binning](#binning)
+  - [mag_quality](#mag_quality)
+  - [mag_taxonomy](#mag_taxonomy)
+  - [mag_abundance](#mag_abundance)
+  - [mag_tables](#mag_tables)
 - [Open points found while writing these notes](#open-points-found-while-writing-these-notes)
 
 ## Conventions shared by all modules
@@ -49,10 +58,10 @@ Every module follows the conventions below (error handling, collation, the awk d
 - The scripts that sort, `join`, `uniq` or merge sorted lists export `LC_ALL=C`: BARCODE_REPORT, MERGE_DEDUP, CROSS_SAMPLE_DUPLICATES, HOST_DEPLETION and READ_ACCOUNTING in preprocessing, and DEMUX in basecalling. `sort -m`, `join` and `uniq -d` assume their inputs were sorted under the same collation (the rule that decides which string comes first), while the images set `LC_ALL=C.UTF-8` for everything else. Fixing byte order inside the script removes one way of getting silently wrong matches, whatever the environment of the machine, and in DEMUX it also fixes the order of the files that `samtools cat` concatenates. The sorts in databases.nf only order output, so they run under the image's `C.UTF-8`.
 - The awk code sticks to POSIX features (the portable feature set every awk supports). On Debian-based images the default `awk` is usually mawk (general knowledge, not checked inside our images), and the awk and `join` logic was tested outside the images with both gawk and mawk. Hence we avoid the extensions of GNU awk (gawk), such as `gensub` or `asort`, and regular-expression interval braces such as `[0-9]{2}`, which some mawk builds do not support. A literal dot is written `[.]` instead of `\.`, which also saves one layer of backslash escaping between Groovy, bash and awk. One exception: READ_ACCOUNTING splits on `-F'.metrics_'`, where the dot matches any character; it still splits correctly because sample IDs cannot contain `.metrics_`.
 - Per-sample metrics are written as long three-column files (`sample`, `metric`, `value`) named `<sample>.metrics_<n>_<stage>.tsv`, where `<n>` orders the stages (1 dedup, 2 raw, 3 host, 4 clean, 5 kraken2). [read_accounting](#read_accounting) pivots them into one wide table, so a new metric only needs a new line in its own module.
-- Labels choose resources and images: `cpu_low`, `cpu_mid`, `cpu_high`, `kraken2` and `gpu` set CPUs and memory, while `dorado`, `preprocessing`, `profiling` and `multiqc` pick the Apptainer image (see [nextflow](#nextflow) and [containers](#containers)). Tools always receive `${task.cpus}` as their thread count, never a separate thread parameter. The only setting chosen by process name instead of by label is the `withName` selector that restricts the files of BASECALL, DEMUX, MERGE_DEDUP and HOST_DEPLETION to their owner (see `restrict_host_reads` in [nextflow](#nextflow)).
+- Labels choose resources and images: `cpu_low`, `cpu_mid`, `cpu_high`, `kraken2`, `gtdbtk` and `gpu` set CPUs and memory, while `dorado`, `preprocessing`, `profiling`, `multiqc`, `assembly`, `binning`, `mag_quality` and `gtdbtk` pick the Apptainer image (see [nextflow](#nextflow) and [containers](#containers)). Tools always receive `${task.cpus}` as their thread count, never a separate thread parameter. The only setting chosen by process name instead of by label is the `withName` selector that restricts the files of BASECALL, DEMUX, MERGE_DEDUP and HOST_DEPLETION to their owner (see `restrict_host_reads` in [nextflow](#nextflow)).
 - Run outputs are published to `<results_root>/<run_id>/<step>/...` and study outputs to `<results_root>/study_<project_name>/`, with `params.publish_mode` (copy by default, hard link in the [slurm](#slurm) profile) and `overwrite: true`, so re-running a step replaces its published files. Databases are published to `<databases_root>/`, and only that step publishes with `move` (see [databases](#databases-1)). When the publish folder comes from a process input (the database kind and name in DOWNLOAD_DATABASE_FILE, `out_dir` in READ_ACCOUNTING, TAXPASTA_TABLES and SYLPH_MERGE), `publishDir` receives it as a closure (`publishDir path: { out_dir }`). The strict syntax parser, the default in Nextflow 26.10, evaluates a plain string in that position when the process is defined, before any input exists, and stops every step with `No such variable` (on 26.10.7, `nextflow lint` passed and the run still failed); the closure defers the path to each task. On Nextflow 26.10.7 the stub runs of the five steps publish the same files with the closure under both parsers. The study design files are the one exception to `publishDir`: `main.nf` writes them with `collectFile(storeDir: ...)`, so `publish_mode` does not apply to them (see the study design check in [main](#main)). Intermediate files that no later step reads, such as the batch BAM, the list of read IDs kept by host depletion and, by default, the deduplicated raw BAM, stay in `work/`; the temporary FASTQ files are deleted by the task that wrote them.
 - Steps hand over through the published folders, not through channels: preprocessing reads `basecalling/`, profiling reads `preprocessing/`, and study reads the profiling outputs of several runs. Deleting or moving a published folder therefore breaks the next step, while cleaning `work/` does not. Publishing replaces files of the same name but never deletes the files a new launch did not write, so profiling and study take their list of samples from `preprocessing/reports/read_accounting.tsv` instead of trusting every file in the folders (see the sample manifest in [main](#main)).
-- Every process except BARCODE_REPORT, CROSS_SAMPLE_DUPLICATES and READ_ACCOUNTING has a `stub:` block that writes empty or minimal placeholder files, so a `-stub-run` with the test profile exercises the wiring without containers, GPUs (graphics processing units) or data (see [test](#test)). Those three need only shell tools (awk, `sort`, `join`, `grep`), so the stub test runs their real code on the placeholder files written by the other stubs.
+- Every process except BARCODE_REPORT, CROSS_SAMPLE_DUPLICATES, READ_ACCOUNTING and MAG_TABLES has a `stub:` block that writes empty or minimal placeholder files, so a `-stub-run` with the test profile exercises the wiring without containers, GPUs (graphics processing units) or data (see [test](#test)). MAG_TABLES has no stub either, and runs its Python script. The other three need only shell tools (awk, `sort`, `join`, `grep`), so the stub test runs their real code on the placeholder files written by the other stubs.
 
 ## Entry, configuration and containers
 
@@ -60,7 +69,7 @@ Every module follows the conventions below (error handling, collation, the awk d
 
 File: `src/main.nf`
 
-`main.nf` is the entry workflow: it first compares the running Nextflow release with the releases the pipeline was tested on (26.10.7 and 26.10.8) and, on any other release, logs a warning that shows how to run a tested one by starting the command with `NXF_VER=26.10.7` (`NXF_VER=26.10.7 nextflow run ...`), which makes Nextflow download that release once and leaves the installed one unchanged; releases older than 26.10.7 never get this far, because the manifest refuses them (see [nextflow](#nextflow)). It then reads `--step`, which must be one of `databases`, `basecalling`, `preprocessing`, `profiling` or `study`, and stops with an error that names the valid values otherwise. Before the step starts, `reportsFolder()` reads the path of the trace that Nextflow is writing from the session configuration (`workflow.session.config`, a field missing from the documented list of `workflow` properties, so a release without it skips the check) and compares its folder with `<results_root>/pipeline_info`; the two differ when `results_root` comes from a config file given with `-c` (see [nextflow](#nextflow)), and a warning then names both folders and points to the command line or the parameter file. Finally, `main.nf` prints a parameter banner for the step and calls the matching sub-workflow. The five steps are separate Nextflow launches, run one after the other, and each one reads what the previous one published.
+`main.nf` is the entry workflow: it first compares the running Nextflow release with the releases the pipeline was tested on (26.10.7 and 26.10.8) and, on any other release, logs a warning that shows how to run a tested one by starting the command with `NXF_VER=26.10.7` (`NXF_VER=26.10.7 nextflow run ...`), which makes Nextflow download that release once and leaves the installed one unchanged; releases older than 26.10.7 never get this far, because the manifest refuses them (see [nextflow](#nextflow)). It then reads `--step`, which must be one of `databases`, `basecalling`, `preprocessing`, `profiling`, `study` or `mags`, and stops with an error that names the valid values otherwise. Before the step starts, `reportsFolder()` reads the path of the trace that Nextflow is writing from the session configuration (`workflow.session.config`, a field missing from the documented list of `workflow` properties, so a release without it skips the check) and compares its folder with `<results_root>/pipeline_info`; the two differ when `results_root` comes from a config file given with `-c` (see [nextflow](#nextflow)), and a warning then names both folders and points to the command line or the parameter file. Finally, `main.nf` prints a parameter banner for the step and calls the matching sub-workflow. The six steps are separate Nextflow launches, run one after the other, and each one reads what the previous one published.
 
 Derived default paths: any path left empty on the command line or in the parameter file is built from three roots (`data_root`, `results_root`, `databases_root`) and the database names, so the parameter files only need names:
 
@@ -75,17 +84,20 @@ Derived default paths: any path left empty on the command line or in the paramet
 | `sylph_db` | `<databases_root>/sylph/<sylph_db_name>/<sylph_db_name>.syl2db` |
 | `sylph_taxonomy_dir` | `<databases_root>/sylph_taxonomy/<sylph_taxonomy>` |
 | `pod5_path` | `<data_root>/raw/<run_id>` |
+| `checkm2_db` | `<databases_root>/checkm2/<checkm2_db_name>` |
+| `gtdbtk_db` | `<databases_root>/gtdbtk/<gtdbtk_db_name>` |
 | study folder | `<results_root>/study_<project_name>` |
 
 The modified-base model names are built by appending each entry of `basecall_mods` to the base model (`dna_r10.4.1_e8.2_400bps_hac@v6.1.0` plus `6mA@v1` gives `dna_r10.4.1_e8.2_400bps_hac@v6.1.0_6mA@v1`), which is also the name of the folder that `dorado download` creates. The taxonomy fallback covers Kraken2 databases that keep `names.dmp` and `nodes.dmp` next to the hash files instead of in a `taxonomy/` subfolder.
 
 Steps of each branch before its sub-workflow:
 
-- `databases`: splits `--databases` into groups and stops unless every group is one of `dorado_models`, `kraken2`, `sylph` or `host` (an empty value stops it too), looks up the matching rows of the database catalog (`references/database_catalog.tsv`) by kind and name, and stops if a requested name has no row. The `kraken2` group accepts rows of kind `kraken2` (one row per file) or `kraken2_tar` (one archive); `sylph` pulls both the database and its taxonomy metadata; `host` pulls `host_name` and, when `host_deacon_name` is set, the Deacon index. Dorado models are not in the database catalog: the model list (base model plus modified-base models) goes straight to `dorado download`. Rows and models already present under `databases_root` are then dropped, each with the log line `Already in <databases_root>, not downloaded again: ...` (see the skip rule in [databases](#databases-1)).
+- `databases`: splits `--databases` into groups and stops unless every group is one of `dorado_models`, `kraken2`, `sylph`, `host`, `checkm2` or `gtdbtk` (an empty value stops it too), looks up the matching rows of the database catalog (`references/database_catalog.tsv`) by kind and name, and stops if a requested name has no row. The `kraken2` group accepts rows of kind `kraken2` (one row per file) or `kraken2_tar` (one archive); `sylph` pulls both the database and its taxonomy metadata; `host` pulls `host_name` and, when `host_deacon_name` is set, the Deacon index. Dorado models are not in the database catalog: the model list (base model plus modified-base models) goes straight to `dorado download`. Rows and models already present under `databases_root` are then dropped, each with the log line `Already in <databases_root>, not downloaded again: ...` (see the skip rule in [databases](#databases-1)).
 - `basecalling`: requires `--run_id`; collects every `*.pod5` at any depth under the POD5 folder, sorts the full paths, cuts the sorted list into batches of `pod5_batch_size` files and names each batch after its first file (`<parent folder>_<file name without extension>`). It stops if two batches of the launch would get the same name (see [basecall](#basecall)).
 - `preprocessing`: requires `--run_id` and `--samplesheet`; validates the samplesheet, keeps the rows of this run (and stops if no row has this `run_id`), compares their barcodes with the barcodes of the chunk BAMs in `basecalling/bam/` (a samplesheet barcode without any BAM gives a warning, and when no barcode of the run has a BAM the step stops with an error that lists the barcodes it found), writes the expected barcodes (`barcode<TAB>sample_id`, sorted) to a small file and picks up the chunk BAMs (`basecalling/bam/*__*.bam`) and the batch summaries. Both globs use `checkIfExists`, so the step stops if `basecalling/` has no chunk BAM or summary.
 - `profiling`: requires `--run_id`; reads the sample manifest of the run (below), then the clean FASTQ files, the metrics files and the QC files that MultiQC needs from the published preprocessing folder, keeping only the files of samples in the manifest.
 - `study`: requires `--study_runs` (comma-separated run IDs, for example `run01,run02`); reads the sample manifest of each run, collects the Kraken2 reports of those runs (only for samples in each manifest), stops if a report name (hence a sample name) repeats across runs or if a run has no report, and passes the metrics and sylph files of the same samples along. With `--samplesheet`, it also writes the study design files (below).
+- `mags`: requires `--study_runs`; reads the sample manifest of each run, collects the clean FASTQ files of its samples and stops if one is missing, if a sample name repeats across runs, if a sample is called `coassembly` or if the CheckM2 database folder does not hold exactly one `*.dmnd` file, so a forgotten download shows up before hours of assembly.
 
 Sample manifest (`readRunManifest` and `keepSamples`): the published folders can hold files of samples that no longer belong to the run, for example the old files of a sample renamed in the samplesheet or the leftovers of an earlier preprocessing launch, because publishing never deletes what a new launch did not write. Profiling and study therefore do not trust every file they find. *Technically:* both read `<results_root>/<run_id>/preprocessing/reports/read_accounting.tsv` as the sample manifest. That table is built from the process outputs of the latest preprocessing launch, not from the folder, so it lists exactly the samples of that launch (see [read_accounting](#read_accounting)). The rules:
 
@@ -151,6 +163,7 @@ Resource labels (the `local` and `test` profiles cap them with `resourceLimits`,
 | `cpu_mid` | 8 | 16 GB | |
 | `cpu_high` | 16 | 32 GB | |
 | `kraken2` | 8 | `params.kraken2_memory` (32 GB) | `maxForks 1` |
+| `gtdbtk` | 8 | `params.gtdbtk_memory` (32 GB) | `maxForks 1` |
 | `gpu` | 8 | 32 GB | `maxForks 1`, `containerOptions '--nv'` |
 
 The image labels map to `<images_dir>/<name>.sif` (SIF being the Apptainer image file format), a path built inside a closure that Nextflow runs when each task starts, so `images_dir` can also come from a profile or from a config file passed with `-c`. At launch, Nextflow runs these closures once more to fill the workflow metadata, at a moment when no parameter is visible to them, so each closure returns an image only when `params.containsKey('images_dir')` is true; without that check every launch printed `Access to undefined parameter images_dir`, although the tasks received the right image. Apptainer is enabled with `autoMounts`, so input paths outside the project are mounted into the container automatically. Timeline, report and trace files go to `<results_root>/pipeline_info/<step>_<kind>_<timestamp>`, paths that Nextflow builds while it reads this file, before any config file given with `-c`, so a `results_root` set in such a file moves the step outputs but not these reports, and [main](#main) warns when the two folders differ.
@@ -240,9 +253,9 @@ Gotchas:
 
 ### containers
 
-Files: `containers/dorado.def`, `containers/preprocessing.def`, `containers/profiling.def`, `containers/multiqc.def`, `containers/versions.txt`
+Files: `containers/dorado.def`, `containers/preprocessing.def`, `containers/profiling.def`, `containers/multiqc.def`, `containers/assembly.def`, `containers/binning.def`, `containers/mag_quality.def`, `containers/gtdbtk.def`, `containers/versions.txt`
 
-Four Apptainer definition files (`.def`), built into `.sif` images under `images/`. Every tool version and the digests of the two base images live in `versions.txt`, and the definition files only reference them through `{{ NAME }}` placeholders. The build command is `apptainer build --build-arg-file containers/versions.txt --warn-unused-build-args images/<name>.sif containers/<name>.def`, which needs Apptainer 1.2.0 or later.
+Eight Apptainer definition files (`.def`), built into `.sif` images under `images/`. Every tool version and the digests of the two base images live in `versions.txt`, and the definition files only reference them through `{{ NAME }}` placeholders. The build command is `apptainer build --build-arg-file containers/versions.txt --warn-unused-build-args images/<name>.sif containers/<name>.def`, which needs Apptainer 1.2.0 or later.
 
 | Image | Base | Contents | Used by |
 |---|---|---|---|
@@ -250,6 +263,10 @@ Four Apptainer definition files (`.def`), built into `.sif` images under `images
 | `preprocessing.sif` | `mambaorg/micromamba:2.9.0-debian12-slim`, pinned by digest | samtools 1.24, minimap2 2.31, hostile 2.0.2, deacon 0.18.0, seqkit 2.14.0, nanoplot 1.48.0, wget 1.25.0, procps-ng 4.0.6 | preprocessing modules, database downloads, DATABASE_MANIFEST, READ_ACCOUNTING |
 | `profiling.sif` | `mambaorg/micromamba:2.9.0-debian12-slim`, pinned by digest | python 3.12, pandas 2.2.3, kraken2 2.17.2, taxpasta 0.7.0, sylph 1.0.0, sylph-tax 1.9.2, procps-ng 4.0.6 | KRAKEN2, TAXPASTA_TABLES, SYLPH_PROFILE, SYLPH_TAX, SYLPH_MERGE |
 | `multiqc.sif` | `mambaorg/micromamba:2.9.0-debian12-slim`, pinned by digest | multiqc 1.35, procps-ng 4.0.6 | MULTIQC |
+| `assembly.sif` | the same micromamba base | metamdbg 1.4, minimap2 2.31, samtools 1.24, seqkit 2.14.0, coverm 0.8.0, procps-ng 4.0.6 | ASSEMBLE, CONTIG_CATALOGUE, MAP_READS, MAG_REFERENCE, COVERM |
+| `binning.sif` | the same micromamba base | semibin 2.6.2, procps-ng 4.0.6 | BIN_CONTIGS |
+| `mag_quality.sif` | the same micromamba base | checkm2 1.1.0, galah 0.8.0, barrnap 1.10.6, trnascan-se 2.0.13, procps-ng 4.0.6 | CHECKM2, DEREPLICATE, RNA_GENES, MAG_TABLES |
+| `gtdbtk.sif` | the same micromamba base | gtdbtk 2.9.0, procps-ng 4.0.6 | GTDBTK_CLASSIFY |
 
 Inputs: `versions.txt` and the `.def` files. Outputs: `images/<name>.sif`, read by the image labels.
 
@@ -257,17 +274,17 @@ Runs when: images are built once by hand; Nextflow only reads them from `images_
 
 Gotchas:
 
-- Four images instead of one, for two hard reasons: multiqc 1.35 pins python-kaleido 0.2.1 while nanoplot 1.48.0 needs python-kaleido 1.0.0 or later, so they cannot share one conda environment, and Dorado is distributed under the Oxford Nanopore Technologies PLC Public License 1.0 (research purposes only, no combination with works under the GNU General Public License, or GPL), so it lives in its own image, and the `%help` text of `dorado.def` repeats that the image must not be redistributed combined with GPL software.
+- Separate images instead of one, for two hard reasons: multiqc 1.35 pins python-kaleido 0.2.1 while nanoplot 1.48.0 needs python-kaleido 1.0.0 or later, so they cannot share one conda environment, and Dorado is distributed under the Oxford Nanopore Technologies PLC Public License 1.0 (research purposes only, no combination with works under the GNU General Public License, or GPL), so it lives in its own image, and the `%help` text of `dorado.def` repeats that the image must not be redistributed combined with GPL software. The four images of the mags step are separate from the others so that a study that never runs it does not have to build them, and from each other because SemiBin2, CheckM2 and GTDB-Tk each bring a large set of Python libraries, which are easier to update one at a time.
 - Dorado is installed from ONT's tarball, not from conda. `tar` runs with `--no-same-owner`, so a fakeroot build does not fail on the owner IDs stored in the archive, and the binary is located with `find` and linked into `/usr/local/bin`, so the build does not depend on the folder name inside the tarball. The tarball alone is about 3.5 GB.
 - The dorado image takes samtools from Debian (1.16.1), older than the 1.24 of the preprocessing image; it is only used for `samtools quickcheck -u`, `samtools view -H` and `samtools cat`. `ca-certificates`, `wget` and `procps` come from Debian without a pinned version (only samtools is pinned there), and `/opt/dpkg.lock` records which versions were installed.
-- Every image carries `ps`: procps in the dorado image, procps-ng 4.0.6 in the three micromamba images. With the timeline, report and trace turned on, Nextflow's task wrapper collects task metrics with `ps` inside the task container, and a task fails with exit status 1 when `ps` is missing. Hence `%test` runs `ps --version` in every image.
+- Every image carries `ps`: procps in the dorado image, procps-ng 4.0.6 in the micromamba images. With the timeline, report and trace turned on, Nextflow's task wrapper collects task metrics with `ps` inside the task container, and a task fails with exit status 1 when `ps` is missing. Hence `%test` runs `ps --version` in every image.
 - Dorado 2.x requires CUDA 12.8 (NVIDIA's GPU computing platform). The dorado README still lists a driver of at least 525.105, which corresponds to CUDA 12.x minor-version compatibility, while native CUDA 12.8 needs a driver of at least 570.26. The driver of each machine that runs basecalling, workstation or cluster node, has to be checked with `nvidia-smi` before the first real run (see [Requirements](../README.md#requirements)).
 - Both base images are pinned by digest in the `From:` line (`debian@{{ DEBIAN_DIGEST }}` and `mambaorg/micromamba@{{ MICROMAMBA_DIGEST }}`), because a tag can be moved to a newer image while a digest names one image only; the tags (`12-slim` and `2.9.0-debian12-slim`) stay in `versions.txt` and in `%labels` for readers. We chose the `2.9.0-debian12-slim` micromamba image because `latest` and `2.9.0` now point to Debian 13. That image does not put `/opt/conda/bin` on `PATH` (it relies on its entrypoint), and `apptainer exec`, which is what Nextflow runs, skips the entrypoint; hence `%environment` exports `PATH` and `MAMBA_ROOT_PREFIX`, and `%post` exports `MAMBA_ROOT_PREFIX` again because `%environment` is not available at build time.
 - Packages come from conda-forge and bioconda with `--strict-channel-priority`, and the profiling image pins python 3.12 and pandas 2.2.3: taxpasta 0.7.0 caps python at 3.13, and whether it runs on pandas 3 has not been tested.
-- `--warn-unused-build-args` is required: one `versions.txt` feeds four definition files, each using only some of its variables, and since Apptainer 1.2.0 an unused build argument is a fatal error by default.
+- `--warn-unused-build-args` is required: one `versions.txt` feeds every definition file, each using only some of its variables, and since Apptainer 1.2.0 an unused build argument is a fatal error by default.
 - Hostile runs its internal pipeline through `/bin/bash`, which the Debian base provides; a minimal base without bash would break host depletion at run time, not at build time.
 - `%test` calls each tool's `--version` (`seqkit version` for seqkit, `--help` for sylph-tax), so a broken install fails the build instead of the first task. The profiling image also imports pandas (`python -c "import pandas"`), every image runs `ps --version`, and only the dorado image leaves wget untested.
-- Pinning the tools and the base image does not pin everything: conda and apt still resolve the transitive dependencies (the libraries each tool pulls in) at build time, so a rebuild months later can differ. Each image therefore records its full package list when it is built, `/opt/conda/environment.lock` (`micromamba env export --explicit`) in the three micromamba images and `/opt/dpkg.lock` (`dpkg-query -W`) in `dorado.sif`. A rebuild should be compared against these lock files. In other words, the reproducible artifact is the built `.sif` itself, kept together with its sha256, not the definition file.
+- Pinning the tools and the base image does not pin everything: conda and apt still resolve the transitive dependencies (the libraries each tool pulls in) at build time, so a rebuild months later can differ. Each image therefore records its full package list when it is built, `/opt/conda/environment.lock` (`micromamba env export --explicit`) in the micromamba images and `/opt/dpkg.lock` (`dpkg-query -W`) in `dorado.sif`. A rebuild should be compared against these lock files. In other words, the reproducible artifact is the built `.sif` itself, kept together with its sha256, not the definition file.
 - No dorado model is baked into the image: the databases step downloads the models into `<databases_root>/dorado_models`, which reaches the container as an input path.
 
 ## Step 1: databases
@@ -276,7 +293,7 @@ Gotchas:
 
 File: `src/sub_workflows/DATABASES.nf`
 
-Routes the selected database catalog rows by kind. Rows of kind `kraken2`, `sylph`, `sylph_taxonomy` and `deacon` go to DOWNLOAD_DATABASE_FILE (one task per file), `kraken2_tar` rows to DOWNLOAD_KRAKEN2_TAR, `host` rows to DOWNLOAD_HOST_INDEX, and the dorado model list, only when it is not empty, to DOWNLOAD_DORADO_MODELS. The per-task manifest files of all four are then collected into DATABASE_MANIFEST.
+Routes the selected database catalog rows by kind. Rows of kind `kraken2`, `sylph`, `sylph_taxonomy` and `deacon` go to DOWNLOAD_DATABASE_FILE (one task per file), `kraken2_tar` rows to DOWNLOAD_KRAKEN2_TAR, `checkm2` and `gtdbtk` rows to DOWNLOAD_REFERENCE_TAR, `host` rows to DOWNLOAD_HOST_INDEX, and the dorado model list, only when it is not empty, to DOWNLOAD_DORADO_MODELS. The per-task manifest files of all five are then collected into DATABASE_MANIFEST.
 
 Inputs:
 
@@ -297,15 +314,16 @@ Gotchas:
 
 File: `src/modules/databases.nf`
 
-Five processes download, verify and record the references: three download the files of the database catalog, one downloads the dorado models and the last one joins the manifests of all downloads.
+Six processes download, verify and record the references: four download the files of the database catalog, one downloads the dorado models and the last one joins the manifests of all downloads.
 
-- DOWNLOAD_DATABASE_FILE (`cpu_low`, preprocessing image) downloads one file with `wget --tries 0 --retry-connrefused --waitretry=60 --continue` (the same options as the two processes below), which retries network errors without limit, refused connections included, waits one more second after each failure up to 60 s and resumes the partial file on every retry, so a download of many hours survives an unstable server, while a 404 or another fatal error still stops the task; it then checks it against the database catalog checksum when there is one (`md5` or `sha256`; `none` skips the check, any other value stops the task) and writes a one-line manifest (kind, name, file, URL, size in bytes, our own sha256, checksum type). The file is published to `<databases_root>/<kind>/<name>/<file>`, keeping relative paths such as `taxonomy/names.dmp`.
+- DOWNLOAD_DATABASE_FILE (`cpu_low`, preprocessing image) downloads one file with `wget --tries 0 --retry-connrefused --waitretry=60 --continue` (the same options as the other archive and host downloads below), which retries network errors without limit, refused connections included, waits one more second after each failure up to 60 s and resumes the partial file on every retry, so a download of many hours survives an unstable server, while a 404 or another fatal error still stops the task; it then checks it against the database catalog checksum when there is one (`md5` or `sha256`; `none` skips the check, any other value stops the task) and writes a one-line manifest (kind, name, file, URL, size in bytes, our own sha256, checksum type). The file is published to `<databases_root>/<kind>/<name>/<file>`, keeping relative paths such as `taxonomy/names.dmp`.
 - DOWNLOAD_KRAKEN2_TAR (`cpu_mid`) downloads a Kraken2 archive, checks its md5, extracts it into `<name>/`, deletes the archive and writes one manifest line per extracted file. Published to `<databases_root>/kraken2/<name>/`.
+- DOWNLOAD_REFERENCE_TAR (`cpu_mid`) downloads the archive of CheckM2 or GTDB-Tk, checks it (`md5` or `sha256` of the archive, or `sha256_of_file` for one file after the extraction), extracts it without its top folder into `<name>/`, stops if the file named in the catalog is not there, deletes the archive and writes one manifest line per file. Published to `<databases_root>/<kind>/<name>/`.
 - DOWNLOAD_HOST_INDEX (`cpu_high`) downloads the host genome as `<name>.fa.gz`, checks it, builds the minimap2 index with `minimap2 -x map-ont -d <name>.mmi` (MMI being minimap2's index format) and writes manifest lines for both files. Published to `<databases_root>/host/`.
 - DOWNLOAD_DORADO_MODELS (`cpu_low`, dorado image) runs `dorado download --model <name> --models-directory .` for each model, checks that the model folder exists, and writes one manifest line per model with the folder size and a tree hash (the sha256 of the `sha256  path` lines of every file in the model folder, sorted by path). Published to `<databases_root>/dorado_models/`.
 - DATABASE_MANIFEST (`cpu_low`) concatenates all manifest lines under a header (`kind`, `name`, `file`, `source`, `bytes`, `sha256`, `upstream_checksum`), sorts them and copies the result to `<databases_root>/db_manifest_<timestamp>.tsv`.
 
-Inputs: one database catalog tuple per task for the three download processes; the model list for DOWNLOAD_DORADO_MODELS; the collected manifest files (staged under `manifests/`) and the timestamp for DATABASE_MANIFEST. Outputs: the database files (published, not consumed by any process) and one `*.manifest.tsv` per task.
+Inputs: one database catalog tuple per task for the four download processes; the model list for DOWNLOAD_DORADO_MODELS; the collected manifest files (staged under `manifests/`) and the timestamp for DATABASE_MANIFEST. Outputs: the database files (published, not consumed by any process) and one `*.manifest.tsv` per task.
 
 Runs when: `--step databases`, through [DATABASES](#databases).
 
@@ -578,7 +596,7 @@ Gotchas:
 
 - Kraken2 and sylph read the same clean FASTQ and run independently. Kraken2 is the source of read counts; sylph is a cross-check and cannot give read counts for long reads.
 - MultiQC runs only here, so the preprocessing QC (barcodes, seqkit, Hostile, NanoPlot) becomes visible in one report after profiling.
-- There is no assembly: MAGs (metagenome-assembled genomes) and functional profiles are on the roadmap, not in v0.1.0.
+- Profiling counts reads against reference genomes only. The genomes rebuilt from the samples (MAGs) belong to the [mags step](#step-6-mags), and functional profiles are on the roadmap.
 
 ### kraken2
 
@@ -688,6 +706,129 @@ Gotchas:
 - All runs must have been profiled against the same Kraken2 database, which is not checked (see [main](#main)).
 - With `enable_sylph` on but no `.sylphmpa` found, `collect()` receives nothing and SYLPH_MERGE silently does not run.
 - The step only reads published files and re-runs no tool on reads, so it is fast and can be repeated each time a run is added.
+
+## Step 6: mags
+
+### MAGS
+
+File: `src/sub_workflows/MAGS.nf`
+
+Rebuilds genomes from the clean reads of every run in `--study_runs` and measures them in every sample. The order is: [assembly](#assembly) of each sample and, with `enable_coassembly`, of all samples together; [map_reads](#map_reads) of every sample against the contigs; [binning](#binning) of the contigs; [mag_quality](#mag_quality) (CheckM2, one genome per species, RNA genes); [mag_taxonomy](#mag_taxonomy); [mag_abundance](#mag_abundance); and [mag_tables](#mag_tables).
+
+Inputs: `fastq` (one `tuple(sample_id, fastq)` per sample), `pooled_fastq` (one `tuple('coassembly', [fastq, ...])`, or an empty channel), `settings` (a map with the thresholds, built by `main.nf` from the parameters), `checkm2_db` (the `.dmnd` file), `gtdbtk_db` (folder, or an empty list) and `out_dir` (value). Outputs: `genomes` (the MAG FASTA files) and `mags` (`mags.tsv`).
+
+Runs when: `--step mags`. The step needs the preprocessing of each run and nothing from profiling, and it takes the samples from the same manifest as the other steps (see the sample manifest in [main](#main)).
+
+Gotchas:
+
+- All samples share one set of MAGs, built from every run at once and blind to the `group` column. A set built per group or per flow cell would measure each group against its own reference, and a difference in abundance could then come from the reference instead of from the microbiome.
+- Adding a run changes the co-assembly, the bins and therefore the names of the MAGs, so the step is meant to run once, when all flow cells are preprocessed, and the abundance tables of two launches with different `--study_runs` cannot be joined by MAG name.
+- When no bin reaches the quality thresholds, the step still writes `bins.tsv` and an empty `mags.tsv`, and the taxonomy and the abundance do not run. When no contig forms a bin at all, only the assembly outputs and the summaries are written.
+- `coassembly` is reserved as the name of the pooled assembly, so a sample with that name stops the step.
+
+### assembly
+
+File: `src/modules/assembly.nf`
+
+- ASSEMBLE (`cpu_high`, assembly image) joins overlapping reads into contigs with metaMDBG 1.4 in its Nanopore mode (`metaMDBG asm --in-ont`, the method published as nanoMDBG), drops contigs shorter than `assembly_min_contig_length` and renames the others to `<set>_c<number>`, where the set is the sample or `coassembly`. It writes the contigs, a table with the length, coverage and circularity of each one, and a one-line summary.
+- CONTIG_CATALOGUE (`cpu_low`) joins the contigs of all single-sample assemblies in one file, with the headers `<sample>:<contig>` that SemiBin2 expects in its multi-sample mode. The co-assembly is left out of it.
+
+Runs when: `--step mags`, one ASSEMBLE task per sample plus one for the pooled reads.
+
+Gotchas:
+
+- Each sample is assembled alone and all samples are also assembled together, because a species too shallow in every sample can still reach enough depth when they are pooled, while a species that is abundant in one person assembles better from that person alone, without the strains of the others in the way. Delgado and Andersson (2022) measured this on gene catalogues built from short reads: the combined approach represented 87.7% of the reads, against 83.9% and 84.7% for each approach alone. The cost is that a MAG from the co-assembly may be a mixture of strains of different people, and no single person need carry that exact genome. The duplicates between the two sources disappear in the dereplication, which keeps the best genome of each species, and `source_set` tells where it came from.
+- Contigs are renamed because every assembly starts counting from `ctg0`, so the names would collide in the catalogue. The original name stays in `assembler_name`.
+- metaMDBG expects accurate reads, R10.4 or later, and its polishing is part of the program, so no separate polisher runs after it (Sereika 2022 showed that R10.4 reads give near-finished genomes without short reads).
+- *metaMDBG or myloasm:* We compared both on 1.4 Gb of a public human stool (ONT open data, HAC basecalling, one sample), with 4 CPU threads, and used as the answer key the 82 near-complete genomes that ONT's full-depth assembly of the same stool gave.
+
+  | | metaMDBG 1.4 | myloasm 0.7.1 |
+  |---|---|---|
+  | Time and peak memory | 21 min, 1.7 GB | 20 min, 6.5 GB |
+  | Contigs of 1 kb or more | 102 Mb | 184 Mb |
+  | Reads aligned to the contigs | 69% | 79% |
+  | Genomes with at least 80% of their length recovered (ANI of 98% or more) | 6 | 12 |
+  | The same, counting only contigs with a reported coverage of 3x or more | 5 | 2 |
+  | Mean length of the complete genes predicted | 761 bp | 657 bp |
+
+  The advantage of myloasm comes from contigs covered by one or two reads, where the errors of a read are not corrected by the others. This shows in the genes: in the myloasm contigs their mean length was 522 bp at 1x and 906 bp at 5x or more, since an inserted or deleted base breaks the reading frame. Completeness, functional annotation and gene content depend on intact genes, and the memory of myloasm (6.9 times that of metaMDBG on average in its preprint) would not fit the co-assembly of a whole study in 30 GB. Hence we kept metaMDBG for both assemblies. The two programs report coverage in different ways, so the fifth row is only approximate, and this is one sample from one person, compared before the binning, so the number of finished MAGs of each assembler was not measured. metaFlye was left out for its memory (115 GB for 50 Gb of reads in the nanoMDBG paper, against 17 GB).
+
+### map_reads
+
+File: `src/modules/map_reads.nf`
+
+MAP_READS (`cpu_mid`, assembly image) aligns the clean reads of one sample to one reference with `minimap2 -a -x <mag_map_preset> --secondary=no`, sorts the result into a BAM file and writes how many reads were mapped. It is used three times under different names: MAP_TO_CATALOGUE (the contigs of all single-sample assemblies), MAP_TO_COASSEMBLY and MAP_TO_MAGS.
+
+Gotchas:
+
+- Unmapped reads stay in the BAM on purpose, since CoverM needs them to compute the share of the sample that matches no MAG.
+- `--secondary=no` keeps one primary alignment per read. In the catalogue, the same species assembled in several samples appears several times, and a read that fits all copies equally well goes to one of them at random, which is how the multi-sample mode of SemiBin2 expects its input.
+- The BAM files stay in `work/` and are not published, because they are large and can be rebuilt from the FASTQ files and the contigs.
+
+### binning
+
+File: `src/modules/binning.nf`
+
+BIN_CONTIGS (`cpu_high`, binning image) groups contigs into draft genomes with SemiBin2 2.6.2. Contigs of the same organism share two things: a similar composition (the frequency of short DNA words) and a coverage that rises and falls together across the samples. SemiBin2 trains a small neural network on the data themselves to combine both signals. *Technically:* `multi_easy_bin` on the catalogue and `single_easy_bin` on the co-assembly, each with the BAM files of all samples, `--sequencing-type long_read`, `--self-supervised` and a fixed `--random-seed`.
+
+Gotchas:
+
+- The memory of the training has a ceiling that does not depend on the size of the assembly, because in each round SemiBin2 draws up to 4 million pairs of contigs and keeps them in memory (4 million pairs x number of columns x 8 bytes x 3 copies). We measured 13.2 GB on the 1.4 Gb public sample and expect 15 to 17 GB with about 20 samples, since each sample adds a column. The two binning tasks do not overlap on a workstation with fewer than 32 threads, as each `cpu_high` task books 16 threads or all of them, and with 32 threads or more they need about 34 GB together.
+- The coverage of a contig in every sample is used in both modes, since Han (2025) compared the strategies on real data and found that binning with the coverage of several samples recovers more genomes than binning each sample alone, on long reads too, with a gain that grows with the number of samples.
+- `--engine cpu` is fixed even on a machine with a GPU, because the arithmetic of a GPU can give slightly different weights and therefore different bins, and the training takes minutes on the CPU.
+- Files are renamed from `SemiBin_<n>.fa` to `<set>.bin<n>.fa`, so the origin of each genome stays in its name.
+- `HOME` points to the task folder, because SemiBin2 looks for a cache under the home directory, which may be read-only inside a container.
+
+### mag_quality
+
+File: `src/modules/mag_quality.nf`
+
+- CHECKM2 (`cpu_high`, mag_quality image) estimates how complete and how contaminated each bin is, from the genes a genome of its kind should have. *Technically:* `checkm2 predict` 1.1.0 with its DIAMOND database version 3 and, by default, `--lowmem`.
+- DEREPLICATE (`cpu_mid`) keeps the bins with at least `mag_min_completeness` and at most `mag_max_contamination`, groups those that belong to one species and keeps the best of each group. *Technically:* galah 0.8.0 with skani, at `mag_ani` (95%) average nucleotide identity, ranking the genomes by its default formula, which rewards completeness and penalizes contamination five times as much.
+- RNA_GENES (`cpu_mid`) looks for the ribosomal RNA genes with barrnap 1.10.6 and for the transfer RNA genes with tRNAscan-SE 2.0.13, only in the bins that passed the thresholds. The MIMAG standard (Bowers 2017) asks for these genes before a genome can be called high quality.
+
+Gotchas:
+
+- MIMAG counts tRNAs by amino acid, not by gene, so we count how many of the 20 standard amino acids have at least one tRNA gene. Initiator methionine (`fMet`, `iMet`) counts as methionine, `Ile2` as isoleucine, and pseudogenes are not counted.
+- barrnap runs with its bacterial models on every genome, since the domain is not known at this point and can stay unknown with `--enable_gtdbtk false`. A gut archaeon such as *Methanobrevibacter* may therefore miss an rRNA gene and stay in the `medium` class, which is worth checking by hand when it matters. tRNAscan-SE uses the general model (`-G`), which covers the three domains.
+- barrnap 1.10.6 prints `1.10.5` as its own version, so the package version in `versions.txt` is the one to cite.
+- A completeness of 50% and a contamination of 10% are the limits of a medium-quality genome in MIMAG, wide enough for a shallow dataset. `near_complete` and `quality_class` let the analysis be stricter without running the step again.
+
+### mag_taxonomy
+
+File: `src/modules/mag_taxonomy.nf`
+
+GTDBTK_CLASSIFY (`gtdbtk` label and image) names each MAG in the taxonomy of GTDB, the same one behind the Kraken2 and sylph tables. Each genome is first compared with one reference genome of every known species, and the ones without a match at 95% identity are placed in the tree of bacteria or archaea by their marker genes. *Technically:* `gtdbtk classify_wf` 2.9.0 with the release 232 package, and the tables of bacteria and archaea are joined into `gtdbtk_summary.tsv`.
+
+Gotchas:
+
+- GTDB-Tk used to need about 140 GB of memory for bacteria, which kept it out of our plans. Version 2.9.0 replaced the placement program with gplace, which splits the tree into pieces that fit in the memory given by `--gplace_max_memory`, with the same result according to its documentation. We pass `gtdbtk_memory` to it. The comparison with the reference genomes comes before the placement and is not controlled by that option: the GTDB-Tk documentation reports about 15 GB for up to 50 genomes and 40 to 50 GB above that. Hence the MAGs are classified in batches of 50, one after the other, which does not change the result because each genome is classified on its own, and a study with more than 50 MAGs still fits in a workstation with 30 GB.
+- We have not run this module with its real reference yet, only its options and its stub, so the memory and the time on a workstation are still to be measured.
+- `enable_gtdbtk false` skips the module without changing any other table. Since a workflow relaunched with `-resume` reuses the finished tasks, the taxonomy can be added afterwards.
+
+### mag_abundance
+
+File: `src/modules/mag_abundance.nf`
+
+- MAG_REFERENCE (`cpu_low`) joins the MAGs in one file, so the reads of each sample are aligned against all genomes at once and each read goes to the one it fits best.
+- COVERM (`cpu_low`, assembly image) counts, for each sample, the reads of each MAG, its relative abundance, its mean coverage and the fraction of its bases covered. *Technically:* `coverm genome` 0.8.0 on the BAM file, with `--min-read-percent-identity`, `--min-read-aligned-percent` and `--min-covered-fraction 0`.
+
+Gotchas:
+
+- The identity filter matters more than the aligner settings. A read from a species without a MAG still aligns to the closest relative it finds, with many mismatches, and without a filter it would be counted there. We measured this on public human stool reads (ONT `zymo_fecal_2025.05`, R10.4.1, HAC, filtered at 1,000 bp and Q10): 100,000 reads aligned to 82 near-complete genomes of the same sample gave one group of alignments around 97 to 99% identity and another spread between 75 and 85%, with the fewest alignments between 85 and 89%, both for reads above Q20 and for reads below it. Hence the default of 90%, just above that valley and also the lowest accuracy that the Q10 filter lets through.
+- With that filter, `lr:hq` and `map-ont` counted almost the same reads (334 and 339 out of 10,000 against six genomes). Without it, the counts were 626 and 894, that is, most of what `map-ont` adds falls below 90%.
+- CoverM zeroes by default every genome with less than 10% of its bases covered. We turn that off (`--min-covered-fraction 0`) and publish the covered fraction as a table, so the presence rule is chosen in the analysis and can be reported.
+
+### mag_tables
+
+Files: `src/modules/mag_tables.nf`, `src/bin/mag_tables.py`
+
+MAG_TABLES (`cpu_low`, mag_quality image) joins the outputs above into the tables described in [`outputs.md`](outputs.md#mag-outputs). The logic is a Python script that uses only the standard library, in `src/bin/`, a folder that Nextflow adds to the `PATH` of every task.
+
+Gotchas:
+
+- The process has no stub, so the stub test runs the real script on the placeholder files written by the other stubs.
+- `quality_class` follows MIMAG: a genome with more than 90% completeness and less than 5% contamination but without the RNA genes is `medium`, and `near_complete` still marks it.
 
 ## Open points found while writing these notes
 

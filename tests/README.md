@@ -1,12 +1,12 @@
 # Tests
 
-This folder holds the data for the stub test, which checks that the five steps of the pipeline connect, and this page records what each test covers, the situations tested by hand and the checks made on real data, so a contributor can repeat them after a change and a user can see what has and has not been verified.
+This folder holds the data for the stub test, which checks that the six steps of the pipeline connect, and this page records what each test covers, the situations tested by hand and the checks made on real data, so a contributor can repeat them after a change and a user can see what has and has not been verified.
 
 ## Contents
 
 - `data/raw/test_run/`: placeholder POD5 files in MinKNOW's barcode folders.
 - `data/samplesheet_test.csv`: two samples of one run, with a `group` column, so the stub run also writes the study design files.
-- `data/databases/`: empty placeholder files with the names the profiling and preprocessing steps look for (Kraken2, sylph, host index).
+- `data/databases/`: empty placeholder files with the names the preprocessing, profiling and mags steps look for (host index, Kraken2, sylph, CheckM2, GTDB-Tk).
 - `results/`: written by the stub run and ignored by git.
 
 ## Stub test
@@ -15,18 +15,19 @@ The stub test runs every step with the `test` profile and `-stub-run`, which rep
 
 ```sh
 nextflow lint src/
-nextflow run src/main.nf -profile test -stub-run --step databases --databases_root tests/results/databases
+nextflow run src/main.nf -profile test -stub-run --step databases --databases_root tests/results/databases --databases dorado_models,kraken2,sylph,host,checkm2,gtdbtk
 nextflow run src/main.nf -profile test -stub-run --step basecalling
 nextflow run src/main.nf -profile test -stub-run --step preprocessing
 nextflow run src/main.nf -profile test -stub-run --step profiling
 nextflow run src/main.nf -profile test -stub-run --step study
+nextflow run src/main.nf -profile test -stub-run --step mags
 ```
 
-Coverage: the wiring between processes and steps, the names and folders of the published files (83 files in all), the samplesheet checks, the sample lists that profiling and study take from the read accounting, the study design files and the owner-only permission of the files written from reads before host depletion (`restrict_host_reads`). Three reporting processes (BARCODE_REPORT, CROSS_SAMPLE_DUPLICATES and READ_ACCOUNTING) have no placeholder and run their real `awk`, `sort` and `join` code on the placeholder files, with the tools installed on the machine.
+Coverage: the wiring between processes and steps, the names and folders of the published files (104 files in all), the samplesheet checks, the sample lists that profiling and study take from the read accounting, the study design files and the owner-only permission of the files written from reads before host depletion (`restrict_host_reads`). Four reporting processes (BARCODE_REPORT, CROSS_SAMPLE_DUPLICATES, READ_ACCOUNTING and MAG_TABLES) have no placeholder and run their real code on the placeholder files, with the `awk`, `sort`, `join` and `python3` installed on the machine.
 
-Limits: the stub test does not run Dorado, Hostile, Kraken2, sylph or any other tool, so it says nothing about results, speed or memory.
+Limits: the stub test does not run Dorado, Hostile, Kraken2, sylph, metaMDBG or any other tool, so it says nothing about results, speed or memory.
 
-Nextflow releases: the lint and the five stub steps passed on Nextflow 26.10.7 and 26.10.8, under the strict syntax parser (the default since 26.10) and under the older parser (`NXF_SYNTAX_PARSER=v1`). Run the five commands once as they are and once more with `NXF_SYNTAX_PARSER=v1` after a change that touches directives or closures; both runs should publish the same files under `tests/results/`.
+Nextflow releases: the lint and the stub steps passed on Nextflow 26.10.7 and 26.10.8 for the first five steps and on 26.10.7 for the mags step, under the strict syntax parser (the default since 26.10) and under the older parser (`NXF_SYNTAX_PARSER=v1`). Run the six commands once as they are and once more with `NXF_SYNTAX_PARSER=v1` after a change that touches directives or closures; both runs should publish the same files under `tests/results/`.
 
 ## Situations tested by hand
 
@@ -51,5 +52,13 @@ The basecalling step and DEMUX were run on one batch of 100 POD5 files (5.85 GB)
 - The per-barcode BAMs written by DEMUX hold the same number of reads as the batch BAM, and the reads of the barcode folders of the live basecalling went back mostly to the same barcodes.
 - Before the DEMUX header fix, six of the 24 barcode BAMs declared only the read group of the first MinKNOW run, while the reads of the second run pointed to read groups missing from the header; after the fix, every read group used by a read is declared, with the same number of reads per read group.
 - Speed and memory of that run are given under [Compute resources](../README.md#compute-resources) in the README.
+
+The parts of the mags step were run on public data, a human stool sequenced by ONT (`zymo_fecal_2025.05` in the ONT open data, HAC basecalling), cut into samples of 0.5 to 1.4 Gb:
+
+- **Assembly:** metaMDBG and myloasm on the 1.4 Gb sample, compared with the 82 near-complete genomes of the full-depth assembly ([`pipeline_notes.md`](../docs/pipeline_notes.md#assembly)).
+- **Read identity filter:** 100,000 reads aligned to the same genomes, which set `mag_min_read_identity` at 90% ([`pipeline_notes.md`](../docs/pipeline_notes.md#mag_abundance)).
+- **Dereplication and RNA genes:** galah grouped six genomes and one duplicate into six clusters, and barrnap and tRNAscan-SE gave the counts expected for a complete genome.
+
+These samples come from one person, so they do not show how the co-assembly behaves with strains of different people. The complete step on real samples has not run yet, and CheckM2 and GTDB-Tk have been tested only for their commands and output format, not with their reference data.
 
 A benchmark on a public mock community of known composition, sequenced on R10.4.1 flow cells, is planned and will be documented here together with its configuration and Nextflow reports.

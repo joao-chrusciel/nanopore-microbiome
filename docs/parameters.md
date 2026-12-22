@@ -13,6 +13,7 @@ Each command runs one step, chosen with `--step`, and a value can reach the pipe
 1. [Preprocessing](#preprocessing)
 1. [Profiling](#profiling)
 1. [Study](#study)
+1. [MAGs](#mags)
 1. [Resources and run reports](#resources-and-run-reports)
 1. [Derived paths at a glance](#derived-paths-at-a-glance)
 1. [Thresholds that decide which reads count](#thresholds-that-decide-which-reads-count)
@@ -34,13 +35,13 @@ The **Default** column copies each value exactly as it is written in `src/nextfl
 
 | Parameter | Type | Default | Used in step | Description | Notes |
 |---|---|---|---|---|---|
-| `project_name` | String | `"microbiome"` | study | Short name of the study; it names the folder of the merged study tables. | The study step writes to `<results_root>/study_<project_name>`. Each parameter file sets it to its study type (`human_stool`, `mouse_stool`, `cell_culture`) and the `test` profile sets `"test"`. The other steps do not read it. |
-| `step` | String | `null` | all | Chooses the step to run: `databases`, `basecalling`, `preprocessing`, `profiling` or `study`. | Required; any other value stops the run with "Set --step to one of: ...". It also names the Nextflow reports in `<results_root>/pipeline_info` (`<step>_timeline_<suffix>.html`, `<step>_report_<suffix>.html`, `<step>_trace_<suffix>.txt`). Every parameter file sets it, so `--step` is only typed when no parameter file is used. |
+| `project_name` | String | `"microbiome"` | study, mags | Short name of the study; it names the folder of the merged study tables. | The study step writes to `<results_root>/study_<project_name>`. Each parameter file sets it to its study type (`human_stool`, `mouse_stool`, `cell_culture`) and the `test` profile sets `"test"`. The other steps do not read it. |
+| `step` | String | `null` | all | Chooses the step to run: `databases`, `basecalling`, `preprocessing`, `profiling`, `study` or `mags`. | Required; any other value stops the run with "Set --step to one of: ...". It also names the Nextflow reports in `<results_root>/pipeline_info` (`<step>_timeline_<suffix>.html`, `<step>_report_<suffix>.html`, `<step>_trace_<suffix>.txt`). Every parameter file sets it, so `--step` is only typed when no parameter file is used. |
 | `run_id` | String | `null` | basecalling, preprocessing, profiling | Names one run, for example `run01`: one library loading on one flow cell (the consumable that holds the nanopores), or a flow cell with its reloads merged, as the user prefers. | Required by these three steps (`requireRunId()` in `main.nf`). Outputs go to `<results_root>/<run_id>`, the default POD5 folder is `<data_root>/raw/<run_id>`, and preprocessing keeps only the samplesheet rows with this `run_id`, and stops if no row has it. Barcode numbers repeat across flow cells, so a sample is identified by its `run_id` and barcode together. When MinKNOW writes one loading as two runs, both belong to the same `run_id`, and `DEMUX` builds each barcode's header from the `@RG` lines (read groups) of all its files, so a basecalling batch that spans the two MinKNOW runs keeps both read groups. Never written in the parameter files. |
 | `samplesheet` | Path | `null` | preprocessing, study | CSV table (comma-separated values) that says which barcode holds which sample. | Required by preprocessing, optional in the study step, where it gives each sample its group. Columns `run_id,barcode,sample_id`, plus an optional `group` column (for example the condition of each sample), which must then be filled in every row, with one group per sample; other extra columns are allowed and ignored. Every line must have as many comma-separated fields as the header, or the step stops naming that line; blank lines are skipped. `readSamplesheet()` checks that each barcode looks like `barcode09` (`barcode` plus two digits), that `sample_id` starts with a letter, uses only letters, numbers, `_` or `-` and is not `unclassified`, that each `run_id` and `barcode` pair appears once, that a `sample_id` stays within one `run_id`, and, when the `group` column exists, that each group starts with a letter or number, uses only letters, numbers, `_`, `.` or `-`, and stays the same in every row of a sample. Several barcodes may point to the same `sample_id`, and their reads are merged. Lines are split on commas without quoting, so values cannot contain commas; a byte order mark at the start of the file (added by some spreadsheet programs) is removed. Template: [`references/samplesheet_template.csv`](../references/samplesheet_template.csv). Never written in the parameter files. |
 | `data_root` | Path | `"${projectDir}/../data"` | basecalling | Folder that holds the raw data. | Only used to build the default `pod5_path` (`<data_root>/raw/<run_id>`). `data/` is excluded by `.gitignore`. |
 | `results_root` | Path | `"${projectDir}/../results"` | all | Folder where every step writes its results. | Per run: `<results_root>/<run_id>/{basecalling,preprocessing,profiling}`. Study: `<results_root>/study_<project_name>`. Nextflow reports of every step, the databases step included: `<results_root>/pipeline_info`. A `results_root` set by a profile reaches these reports too, so the stub runs of the `test` profile write them to `tests/results/pipeline_info`. A `results_root` set in a config file given with `-c` moves the step outputs but not these reports, which stay where the profile or the default puts them, and the run starts with a warning that names both folders (see [Precedence of values](#precedence-of-values)). |
-| `publish_mode` | String | `"copy"` | basecalling, preprocessing, profiling, study | Way finished files reach `results_root`: `copy` writes a second copy, while `link` makes a hard link to the file in the Nextflow work directory (`work/`, where each task runs and leaves its files), so the data are stored once. | The `slurm` profile sets `"link"`, which saves space on the shared disks of a cluster, and on a workstation `--publish_mode link` saves the same space. A hard link only works inside one file system, so the work directory and `results_root` should sit on the same disk. The databases step does not use it: database files are moved into `databases_root` and the manifest is copied. |
+| `publish_mode` | String | `"copy"` | basecalling, preprocessing, profiling, study, mags | Way finished files reach `results_root`: `copy` writes a second copy, while `link` makes a hard link to the file in the Nextflow work directory (`work/`, where each task runs and leaves its files), so the data are stored once. | The `slurm` profile sets `"link"`, which saves space on the shared disks of a cluster, and on a workstation `--publish_mode link` saves the same space. A hard link only works inside one file system, so the work directory and `results_root` should sit on the same disk. The databases step does not use it: database files are moved into `databases_root` and the manifest is copied. |
 
 Each step checks its own inputs before it starts, opening most of them with `checkIfExists`, so a missing file stops the step at launch instead of halfway through.
 
@@ -51,6 +52,7 @@ Each step checks its own inputs before it starts, opening most of them with `che
 | `preprocessing` | `step`, `run_id`, `samplesheet` | `<run_id>/basecalling/bam/*__*.bam`, `<run_id>/basecalling/summaries/*_summary.tsv`, `host_index`, and the Deacon index when `host_deacon_name` or `host_deacon_index` is set |
 | `profiling` | `step`, `run_id` | `<run_id>/preprocessing/reports/read_accounting.tsv` (the sample manifest, see [Profiling](#profiling)), `<run_id>/preprocessing/fastq_clean/*.fastq.gz`, preprocessing metrics and reports, `kraken2_db`, `kraken2_taxonomy`, `multiqc_config`, and the sylph files when `enable_sylph` is `true` |
 | `study` | `step`, `study_runs` | `<run>/preprocessing/reports/read_accounting.tsv` and `<run>/profiling/kraken2/*.kreport` of every listed run, plus their metrics and sylph outputs, `kraken2_taxonomy` (so the Kraken2 database used in profiling must still be present), and `samplesheet` when it is given |
+| `mags` | `step`, `study_runs` | `<run>/preprocessing/reports/read_accounting.tsv` and `<run>/preprocessing/fastq_clean/*.fastq.gz` of every listed run, `checkm2_db`, and `gtdbtk_db` when `enable_gtdbtk` is `true` |
 
 Preprocessing also compares the samplesheet with what basecalling produced, before it starts any task. A barcode of this run that has no BAM in `<run_id>/basecalling/bam/` gives a warning, and its sample is left out (it shows as `missing` in `barcode_counts.tsv`); when none of the run's barcodes has a BAM, the step stops with an error that lists the barcodes it did find. In other words, one mistyped barcode costs one sample and a warning, while a samplesheet whose barcodes do not match the run at all stops the step before any work is done.
 
@@ -65,8 +67,8 @@ Files that are already in `databases_root` are not downloaded again, because bef
 | Parameter | Type | Default | Used in step | Description | Notes |
 |---|---|---|---|---|---|
 | `databases_root` | Path | `"${projectDir}/../databases"` | all | Folder that holds every reference database and the dorado models. | Layout written by the databases step: `dorado_models/<model>/`, `kraken2/<name>/`, `sylph/<name>/`, `sylph_taxonomy/<name>/`, `host/<name>.fa.gz` and `host/<name>.mmi`, `deacon/<name>/`, plus the `db_manifest_<suffix>.tsv` manifests. The other steps build their default database paths from it ([Derived paths](#derived-paths-at-a-glance)). |
-| `database_catalog` | Path | `"${projectDir}/../references/database_catalog.tsv"` | databases | Table of downloadable references, one row per file, with the columns `kind`, `name`, `file`, `url`, `checksum_type` and `checksum`. | `checksum_type` is `md5`, `sha256` or `none`; rows of kind `kraken2_tar` (archives) are always checked with md5. A requested name that is missing from the catalog stops the run and asks for a new row (see [`databases.md`](databases.md)). |
-| `databases` | String (comma-separated) | `"dorado_models,kraken2,sylph,host"` | databases | Groups of references to download in this run. | Only the four names below are accepted; any other name, or an empty value, stops the run before anything is downloaded. `dorado_models`: `basecall_model` plus one model per entry of `basecall_mods`, fetched with `dorado download`. `kraken2`: catalog rows of kind `kraken2` or `kraken2_tar` named `kraken2_db_name`. `sylph`: kind `sylph` named `sylph_db_name` and kind `sylph_taxonomy` named `sylph_taxonomy`. `host`: kind `host` named `host_name`, indexed with `minimap2 -x map-ont`, plus kind `deacon` named `host_deacon_name` when that is set. There is no separate Deacon group. |
+| `database_catalog` | Path | `"${projectDir}/../references/database_catalog.tsv"` | databases | Table of downloadable references, one row per file, with the columns `kind`, `name`, `file`, `url`, `checksum_type` and `checksum`. | `checksum_type` is `md5`, `sha256`, `none` or, for archives checked after extraction, `sha256_of_file`; rows of kind `kraken2_tar` (archives) are always checked with md5. A requested name that is missing from the catalog stops the run and asks for a new row (see [`databases.md`](databases.md)). |
+| `databases` | String (comma-separated) | `"dorado_models,kraken2,sylph,host"` | databases | Groups of references to download in this run. | Only the names below are accepted; any other name, or an empty value, stops the run before anything is downloaded. `dorado_models`: `basecall_model` plus one model per entry of `basecall_mods`, fetched with `dorado download`. `kraken2`: catalog rows of kind `kraken2` or `kraken2_tar` named `kraken2_db_name`. `sylph`: kind `sylph` named `sylph_db_name` and kind `sylph_taxonomy` named `sylph_taxonomy`. `host`: kind `host` named `host_name`, indexed with `minimap2 -x map-ont`, plus kind `deacon` named `host_deacon_name` when that is set. There is no separate Deacon group. `checkm2` and `gtdbtk`: kinds of the same names, named `checkm2_db_name` and `gtdbtk_db_name`; only the mags step needs them, and they stay out of the default because the GTDB-Tk reference takes about 100 GB. |
 
 [top](#table-of-contents)
 
@@ -145,11 +147,38 @@ When `--samplesheet` is given, the study step also reads the group of each sampl
 
 [top](#table-of-contents)
 
+## MAGs
+
+The mags step assembles the clean reads of the runs in `--study_runs`, groups the contigs into genomes and measures each genome in each sample, writing everything to `<results_root>/study_<project_name>/mags`. It needs only the preprocessing of each run, so it can start before profiling, and it reads `study_runs`, `project_name`, `results_root` and `databases_root` in the same way as the study step.
+
+| Parameter | Type | Default | Used in step | Description | Notes |
+|---|---|---|---|---|---|
+| `enable_coassembly` | Boolean | `true` | mags | Also assembles the reads of all samples together. | Recovers species that are too shallow in any single sample, at the price of mixing the strains of different people in one genome (see [`pipeline_notes.md`](pipeline_notes.md#assembly)). Skipped when the study has a single sample. |
+| `assembly_min_contig_length` | Integer (bases) | `1000` | mags | Drops shorter contigs right after assembly. | The same length as the minimum read length, since a shorter contig carries less than one read. |
+| `mag_map_preset` | String | `"lr:hq"` | mags | minimap2 preset used to align the reads to the contigs and to the MAGs. | `lr:hq` is minimap2's preset for accurate long reads; `map-ont` is the alternative for older chemistries. |
+| `binning_min_contig_length` | Integer (bases) | `2500` | mags | Shorter contigs do not enter binning. | `--min-len` of SemiBin2, which by default chooses between 1000 and 2500 from the data; a fixed value keeps the rule the same in every launch. |
+| `binning_min_bin_kb` | Integer (kb) | `200` | mags | Bins with fewer bases are discarded. | `--minfasta-kbs` of SemiBin2, whose default is also 200. |
+| `binning_seed` | Integer | `42` | mags | Random seed of the binning model. | SemiBin2 trains a neural network, and without a fixed seed two launches on the same data can give different bins. |
+| `checkm2_db_name` | String | `"checkm2_v3"` | databases, mags | Reference database of CheckM2. | Name of a `checkm2` row of the catalog. |
+| `checkm2_db` | Path | `null` | mags | Folder with the CheckM2 database, when it is outside `databases_root`. | The step expects exactly one `*.dmnd` file under it. |
+| `checkm2_low_memory` | Boolean | `true` | mags | Runs CheckM2 in low-memory mode. | `--lowmem`, which searches the database in smaller blocks, taking longer and using less RAM. |
+| `mag_min_completeness` | Number (%) | `50` | mags | Minimum completeness of a MAG. | Medium-quality threshold of the MIMAG standard (Bowers 2017). |
+| `mag_max_contamination` | Number (%) | `10` | mags | Maximum contamination of a MAG. | Medium-quality threshold of the MIMAG standard. |
+| `mag_ani` | Number (%) | `95` | mags | Genomes at least this similar are treated as one species. | ANI (average nucleotide identity) threshold of galah; 95% is the usual species boundary. A higher value, such as 98 or 99, keeps strains apart. |
+| `mag_min_read_identity` | Number (%) | `90` | mags | Reads aligned to a MAG with lower identity are not counted. | See [`pipeline_notes.md`](pipeline_notes.md#mag_abundance) for the measurement behind the value. |
+| `mag_min_read_aligned` | Number (%) | `50` | mags | Reads with a smaller part aligned to a MAG are not counted. | Excludes reads that share only one conserved gene with the genome. |
+| `enable_gtdbtk` | Boolean | `true` | mags | Classifies the MAGs with GTDB-Tk. | Needs the GTDB-Tk reference (about 100 GB on disk). With `false`, the MAGs come without taxonomy and every other output is the same. |
+| `gtdbtk_db_name` | String | `"gtdbtk_r232"` | databases, mags | Reference package of GTDB-Tk. | GTDB release 232, the same release behind the Kraken2 and sylph defaults, so the names match. |
+| `gtdbtk_db` | Path | `null` | mags | Folder with the GTDB-Tk reference, when it is outside `databases_root`. | |
+| `gtdbtk_memory` | Memory | `"32 GB"` | mags | Memory requested for GTDB-Tk and given to its placement stage. | Feeds the `gtdbtk` label and `--gplace_max_memory`; with less memory the placement runs in more pieces and takes longer. |
+
+[top](#table-of-contents)
+
 ## Resources and run reports
 
 | Parameter | Type | Default | Used in step | Description | Notes |
 |---|---|---|---|---|---|
-| `images_dir` | Path | `"${projectDir}/../images"` | all | Folder with the four Apptainer images (container files that hold the tools at pinned versions). | `dorado.sif`, `preprocessing.sif`, `profiling.sif` and `multiqc.sif`, chosen per process by label. Not used by the `test` profile, which turns Apptainer off. How to build the images is in the [README](../README.md). Each image keeps the full list of packages it was built with (`/opt/conda/environment.lock` in `preprocessing.sif`, `profiling.sif` and `multiqc.sif`, `/opt/dpkg.lock` in `dorado.sif`), because the dependencies below the pinned tools are resolved at build time; a rebuild is compared against these lists, and the built `.sif` file (with its sha256) is what makes a run reproducible. Every image also carries `ps` (from procps), which Nextflow needs inside each task container to collect the task metrics of the run reports below. The labels read `images_dir` when each task starts, so it can be set on the command line, in a parameter file, in a profile or in a config file given with `-c` (see [Precedence of values](#precedence-of-values)). |
+| `images_dir` | Path | `"${projectDir}/../images"` | all | Folder with the eight Apptainer images (container files that hold the tools at pinned versions). | `dorado.sif`, `preprocessing.sif`, `profiling.sif`, `multiqc.sif` and, for the mags step, `assembly.sif`, `binning.sif`, `mag_quality.sif` and `gtdbtk.sif`, chosen per process by label. Not used by the `test` profile, which turns Apptainer off. How to build the images is in the [README](../README.md). Each image keeps the full list of packages it was built with (`/opt/conda/environment.lock` in `preprocessing.sif`, `profiling.sif` and `multiqc.sif`, `/opt/dpkg.lock` in `dorado.sif`), because the dependencies below the pinned tools are resolved at build time; a rebuild is compared against these lists, and the built `.sif` file (with its sha256) is what makes a run reproducible. Every image also carries `ps` (from procps), which Nextflow needs inside each task container to collect the task metrics of the run reports below. The labels read `images_dir` when each task starts, so it can be set on the command line, in a parameter file, in a profile or in a config file given with `-c` (see [Precedence of values](#precedence-of-values)). |
 | `kraken2_memory` | Memory | `'32 GB'` | profiling | Memory given to each Kraken2 task. | Feeds the `kraken2` label. Without memory mapping (the default), Kraken2 loads the whole database into RAM, so it has to fit in this memory: `hash.k2d` is about 22 GB for UHGG v3.0, 16.6 GB for v2.0.2 and 11.75 GB for mouse-gut v1.0, and the PlusPF-16 index is 14.9 GB (the `cell_culture` files use `"24 GB"`). Only one Kraken2 task runs at a time (`maxForks = 1`), so a single copy of the database sits in RAM. With `kraken2_memory_mapping`, the task needs much less than the database size, and a scheduler request can be lowered accordingly. |
 | `kraken2_memory_mapping` | Boolean | `false` | profiling | Reads the Kraken2 database from disk instead of loading it into RAM. | `--memory-mapping`. For machines with less free RAM than the database. The operating system keeps the parts of the database already read in its page cache, so on a local SSD with free RAM close to the database size the first sample is slower and the next ones approach the in-memory speed; when other programs take the RAM, the cached parts are dropped and classification can become many times slower. Avoid it with a database on network storage. |
 | `slurm_queue` | String | `null` | all, `slurm` profile | Slurm partition for the tasks. | `null` leaves the choice to the cluster's default partition. |
@@ -158,17 +187,18 @@ When `--samplesheet` is given, the study step also reads the group of each sampl
 | `slurm_gpu_options` | String | `'--gres=gpu:1'` | basecalling, `slurm` profile | `sbatch` options that request one GPU for the basecalling task. | Some clusters ask for `--gpus=1` or a GPU type, for example `--gres=gpu:a100:1`. |
 | `trace_report_suffix` | String | `new java.util.Date().format('yyyy-MM-dd_HH-mm-ss')` | all | Time stamp added to the names of the run reports. | Set at launch, for example `2026-10-26_14-26-30`. It names `<step>_timeline_<suffix>.html`, `<step>_report_<suffix>.html` and `<step>_trace_<suffix>.txt` in `<results_root>/pipeline_info`, and the database manifest `db_manifest_<suffix>.tsv`. |
 
-CPUs and memory per task are not parameters but are set by labels in the `process` scope of `src/nextflow.config`, and the `local` and `test` profiles then cap them, while the `slurm` profile passes each label's request to Slurm as it is (see [Profiles](#profiles)). The labels below are the whole resource layer; `kraken2_memory` is the only value of it exposed as a parameter. The base config also sets `errorStrategy = 'finish'`: when a task fails, Nextflow lets the running tasks finish and starts no new ones.
+CPUs and memory per task are not parameters but are set by labels in the `process` scope of `src/nextflow.config`, and the `local` and `test` profiles then cap them, while the `slurm` profile passes each label's request to Slurm as it is (see [Profiles](#profiles)). The labels below are the whole resource layer; `kraken2_memory` and `gtdbtk_memory` are the only values of it exposed as parameters. The base config also sets `errorStrategy = 'finish'`: when a task fails, Nextflow lets the running tasks finish and starts no new ones.
 
 | Label | CPUs | Memory | Other settings | Processes |
 |---|---|---|---|---|
-| `cpu_low` | 2 | `'4 GB'` | | `DOWNLOAD_DATABASE_FILE`, `DOWNLOAD_DORADO_MODELS`, `DATABASE_MANIFEST`, `BARCODE_REPORT`, `CROSS_SAMPLE_DUPLICATES`, `READ_STATS`, `READ_ACCOUNTING`, `TAXPASTA_TABLES`, `SYLPH_TAX`, `SYLPH_MERGE`, `MULTIQC` |
-| `cpu_mid` | 8 | `'16 GB'` | | `DOWNLOAD_KRAKEN2_TAR`, `DEMUX`, `MERGE_DEDUP`, `FILTER_READS`, `NANOPLOT`, `SYLPH_PROFILE` |
-| `cpu_high` | 16 | `'32 GB'` | | `DOWNLOAD_HOST_INDEX`, `HOST_DEPLETION` |
+| `cpu_low` | 2 | `'4 GB'` | | `CONTIG_CATALOGUE`, `MAG_REFERENCE`, `COVERM`, `MAG_TABLES`, `DOWNLOAD_DATABASE_FILE`, `DOWNLOAD_DORADO_MODELS`, `DATABASE_MANIFEST`, `BARCODE_REPORT`, `CROSS_SAMPLE_DUPLICATES`, `READ_STATS`, `READ_ACCOUNTING`, `TAXPASTA_TABLES`, `SYLPH_TAX`, `SYLPH_MERGE`, `MULTIQC` |
+| `cpu_mid` | 8 | `'16 GB'` | | `DOWNLOAD_REFERENCE_TAR`, `MAP_READS`, `DEREPLICATE`, `RNA_GENES`, `DOWNLOAD_KRAKEN2_TAR`, `DEMUX`, `MERGE_DEDUP`, `FILTER_READS`, `NANOPLOT`, `SYLPH_PROFILE` |
+| `cpu_high` | 16 | `'32 GB'` | | `DOWNLOAD_HOST_INDEX`, `HOST_DEPLETION`, `ASSEMBLE`, `BIN_CONTIGS`, `CHECKM2` |
 | `kraken2` | 8 | `params.kraken2_memory` | `maxForks = 1` | `KRAKEN2` |
+| `gtdbtk` | 8 | `params.gtdbtk_memory` | `maxForks = 1` | `GTDBTK_CLASSIFY` |
 | `gpu` | 8 | `'32 GB'` | `maxForks = 1`, `containerOptions = '--nv'` | `BASECALL` |
 
-Two labels run one task at a time (`maxForks = 1`) in every profile: the `gpu` label, so that a single basecalling task uses the GPU and two batches never compete for GPU memory, and the `kraken2` label, so that a single copy of the Kraken2 database sits in RAM. Under the `slurm` profile the same rule means that only one basecalling job and one Kraken2 job are submitted at a time, whatever the size of the cluster.
+Three labels run one task at a time (`maxForks = 1`) in every profile: the `gpu` label, so that a single basecalling task uses the GPU and two batches never compete for GPU memory, the `kraken2` label, so that a single copy of the Kraken2 database sits in RAM, and the `gtdbtk` label, for the same reason. Under the `slurm` profile the same rule means that only one basecalling job and one Kraken2 job are submitted at a time, whatever the size of the cluster.
 
 [top](#table-of-contents)
 
@@ -187,8 +217,10 @@ Most path parameters default to `null` because `main.nf` builds them from a root
 | `kraken2_taxonomy` | `<kraken2_db>/taxonomy` if that folder exists, otherwise `<kraken2_db>` | profiling, study |
 | `sylph_db` | `<databases_root>/sylph/<sylph_db_name>/<sylph_db_name>.syl2db` | profiling |
 | `sylph_taxonomy_dir` | `<databases_root>/sylph_taxonomy/<sylph_taxonomy>` | profiling |
+| `checkm2_db` | `<databases_root>/checkm2/<checkm2_db_name>` | mags |
+| `gtdbtk_db` | `<databases_root>/gtdbtk/<gtdbtk_db_name>` | mags |
 | Run folder | `<results_root>/<run_id>` | basecalling, preprocessing, profiling |
-| Study folder | `<results_root>/study_<project_name>` | study |
+| Study folder | `<results_root>/study_<project_name>` | study, mags (subfolder `mags/`) |
 
 Because `main.nf` builds these paths after all parameters are known, changing `databases_root` alone moves every derived database path at once. The same holds for `results_root` and the run folders, so a run can be redirected to another disk with one value.
 
@@ -225,9 +257,9 @@ Each study type has a folder under `parameters/` with one YAML file (a plain-tex
 
 ```txt
 parameters/
-  human_stool/    databases.yaml  basecalling.yaml  preprocessing.yaml  profiling.yaml  study.yaml
-  mouse_stool/    the same five files
-  cell_culture/   the same five files
+  human_stool/    databases.yaml  basecalling.yaml  preprocessing.yaml  profiling.yaml  study.yaml  mags.yaml
+  mouse_stool/    the same six files
+  cell_culture/   the same files without mags.yaml
 ```
 
 Every file sets `project_name` and `step`, so passing a file also chooses the step; the other entries are the scientific settings of that step. Apart from `project_name` and `step`, the `human_stool` files repeat the defaults of `src/nextflow.config` value by value. Writing them down anyway means that the file used for a run records its settings, even if a default changes in a later version.
@@ -236,8 +268,8 @@ Every file sets `project_name` and `step`, so passing a file also chooses the st
 
 | File | Parameter | `human_stool` | `mouse_stool` | `cell_culture` |
 |---|---|---|---|---|
-| all five | `project_name` | `"human_stool"` | `"mouse_stool"` | `"cell_culture"` |
-| all five | `step` | the step in the file name | the same | the same |
+| all | `project_name` | `"human_stool"` | `"mouse_stool"` | `"cell_culture"` |
+| all | `step` | the step in the file name | the same | the same |
 | `databases.yaml` | `databases` | `"dorado_models,kraken2,sylph,host"` | `"dorado_models,kraken2,sylph,host"` | `"dorado_models,kraken2,host"` |
 | `databases.yaml`, `basecalling.yaml` | `basecall_model`, `basecall_mods` | `"dna_r10.4.1_e8.2_400bps_hac@v6.1.0"`, `"4mC_5mC@v1,6mA@v1"` | the same | the same |
 | `databases.yaml`, `profiling.yaml`, `study.yaml` | `kraken2_db_name` | `"human-gut_v3.0"` | `"mouse-gut_v1.0"` | `"pluspf_16_20260626"` |
@@ -248,6 +280,8 @@ Every file sets `project_name` and `step`, so passing a file also chooses the st
 | `profiling.yaml` | `kraken2_confidence`, `kraken2_min_hit_groups` | `0.0`, `2` | the same | the same |
 | `profiling.yaml` | `kraken2_memory` | `"32 GB"` | `"32 GB"` | `"24 GB"` |
 | `profiling.yaml`, `study.yaml` | `enable_sylph` | `true` | `true` | `false` |
+
+The `mags.yaml` files of `human_stool` and `mouse_stool` repeat the defaults listed under [MAGs](#mags), and `cell_culture` has none, because contamination screening asks which organisms are present and not what their genomes are.
 
 No parameter file sets `host_deacon_name`, `publish_raw_bam`, `publish_mode` or any path, so these keep their defaults (or the profile's value) unless given on the command line.
 
@@ -263,13 +297,14 @@ nextflow run src/main.nf -profile local -params-file parameters/human_stool/base
 nextflow run src/main.nf -profile local -params-file parameters/human_stool/preprocessing.yaml --run_id run01 --samplesheet <path/to/samplesheet.csv>
 nextflow run src/main.nf -profile local -params-file parameters/human_stool/profiling.yaml --run_id run01
 nextflow run src/main.nf -profile local -params-file parameters/human_stool/study.yaml --study_runs run01,run02 --samplesheet <path/to/samplesheet.csv>
+nextflow run src/main.nf -profile local -params-file parameters/human_stool/mags.yaml --study_runs run01,run02
 ```
 
 With `-profile slurm` in place of `-profile local`, the same commands submit each task as a Slurm job, with the partition and the `sbatch` options given by the `slurm_*` parameters (see [Profiles](#profiles)); the Nextflow process itself then runs wherever the cluster allows a long-running process, often inside a small job of its own (see the [README](../README.md#profiles)).
 
 ### Values that always go on the command line
 
-`--run_id` and `--samplesheet` are never written in the parameter files, and neither is `--study_runs`. They change with each flow cell, while the parameter files stay the same for every run of a study type, so one set of five files can serve every flow cell of a study. The samplesheet also links barcodes to participants, which is why it stays outside the repository (`.gitignore` ignores every `*.csv` file except the template and the test samplesheet).
+`--run_id` and `--samplesheet` are never written in the parameter files, and neither is `--study_runs`. They change with each flow cell, while the parameter files stay the same for every run of a study type, so one set of files can serve every flow cell of a study. The samplesheet also links barcodes to participants, which is why it stays outside the repository (`.gitignore` ignores every `*.csv` file except the template and the test samplesheet).
 
 To change one value for one run without editing a file, add it on the command line, as in `--min_read_length 2000` for a sensitivity run; the command line wins over the file. Values that appear in more than one file (`basecall_model` and `basecall_mods` in `databases.yaml` and `basecalling.yaml`; `host_name` in `databases.yaml` and `preprocessing.yaml`; `kraken2_db_name` in `databases.yaml`, `profiling.yaml` and `study.yaml`; the sylph names in `databases.yaml` and `profiling.yaml`) must be changed in all of them, or a later step will look for a model or database that was never downloaded.
 

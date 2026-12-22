@@ -1,0 +1,18 @@
+project_name: "human_stool"
+step: "mags"
+enable_coassembly: true
+assembly_min_contig_length: 1000
+mag_map_preset: "lr:hq"
+binning_min_contig_length: 2500
+binning_min_bin_kb: 200
+binning_seed: 42
+checkm2_db_name: "checkm2_v3"
+checkm2_low_memory: true
+mag_min_completeness: 50
+mag_max_contamination: 10
+mag_ani: 95
+mag_min_read_identity: 90
+mag_min_read_aligned: 50
+enable_gtdbtk: true
+gtdbtk_db_name: "gtdbtk_r232"
+gtdbtk_memory: "32 GB"

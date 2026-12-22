@@ -21,7 +21,8 @@ The examples use a grouping variable called `group`, with the levels `control` (
 - [sylph concordance check](#sylph-concordance-check)
 - [Power](#power)
 - [Limits of the data](#limits-of-the-data)
-- [Roadmap: assembly and function (not in v0.1.0)](#roadmap-assembly-and-function-not-in-v010)
+- [MAG tables](#mag-tables)
+- [Roadmap: function (not in the pipeline yet)](#roadmap-function-not-in-the-pipeline-yet)
 - [Analysis choices to fix in advance](#analysis-choices-to-fix-in-advance)
 - [Sources](#sources)
 
@@ -508,17 +509,25 @@ For species-level differential abundance the bar is higher, since each species i
 - **Calibrated detection limits:** Without a mock community (for example ZymoBIOMICS D6331) and negative controls in the same runs, the Kraken2 confidence, the filter thresholds and the bleed-through between barcodes cannot be calibrated. The share of reads without a recognized barcode (`unclassified` in `barcode_counts.tsv`) shows that demultiplexing is imperfect, but the rate of reads assigned to the wrong barcode is unknown without controls, so a species near the 0.05% threshold cannot be told apart from bleed-through or from a classifier false positive.
 - **Fungi, viruses and residual human DNA:** The database is prokaryote-only with no human taxon.
 - **Family-level inference with bias invariance:** Family totals are descriptive (McLaren 2019).
-- **Strains, genomes or function:** Metagenome-assembled genomes (MAGs) and functional profiling are on the roadmap, not in v0.1.0 (see [Roadmap: assembly and function](#roadmap-assembly-and-function-not-in-v010)).
+- **Strains or function:** A MAG joins the strains of a species into one sequence, so the MAG tables stop at species level, and functional profiling is on the roadmap (see [Roadmap: function](#roadmap-function-not-in-the-pipeline-yet)).
 - **Direction or causation:** A cross-sectional comparison of groups cannot say whether a microbiome difference precedes, follows or merely accompanies the condition that defines the groups.
 - **Small effects:** Effects smaller than the detectable difference estimated in [Power](#power) are likely to be missed.
 - **A group effect separate from the run:** When `design_check.txt` reports group and run fully confounded, no analysis of these tables can separate the two.
 - **Direct name comparison with older work:** Results obtained with UHGG v2.0.2 use GTDB r202-era names, and about a third of v2.0.2 species names do not exist in r232; NCBI-based papers need the family crosswalk; MGYG-only species have no literature name at all.
 
-## Roadmap: assembly and function (not in v0.1.0)
+## MAG tables
 
-Two layers would go beyond counting reads per species, and neither is in v0.1.0, the first of them rebuilding genomes from the reads themselves: overlapping reads of each sample would be joined into longer stretches of sequence (assembly), and those stretches grouped into draft genomes of single organisms (binning), using how their coverage rises and falls together across the samples of the same run. Technically, the plan is metaMDBG 1.4 in nanoMDBG mode (`--in-ont`) per sample, SemiBin2 multi-sample binning in `long_read` mode within each run, CheckM2 1.1.0 to estimate the completeness and contamination of each MAG, and taxonomy from skani or sylph against GTDB instead of GTDB-Tk (the standard GTDB classifier for genomes), which needs about 140 GB of memory for bacteria. The simpler route is nf-core/mag 5.5.0 (a community Nextflow pipeline for assembly and binning) run on the clean FASTQ files (host-free and filtered, in `preprocessing/fastq_clean/` of each run).
+The mags step writes tables with one row per genome (MAG, metagenome-assembled genome) and one column per sample, in the same shape as the Kraken2 tables, so the functions of this guide that take a count matrix also take `mag_read_counts.tsv` ([`outputs.md`](outputs.md#mag-outputs)). Three differences change how they are read:
 
-The second layer asks what the community can do rather than who is in it (functional profiling). HUMAnN, the usual tool for this, is not validated for long reads, so the routes for ONT data are gene calls on the assemblies annotated with KofamScan or eggNOG-mapper 2.1.15, or DIAMOND searches on the reads with `-F 15` (a frameshift-aware mode that DIAMOND documents for error-prone nanopore reads). Either route gives a table of gene functions per sample, which Omixer-RPM turns into gut-brain modules (GBMs, defined in Valles-Colomer 2019) and gut metabolic modules (GMMs). The resource figures behind each choice are in the roadmap section of [`specification.md`](specification.md), and none of these layers changes the count tables this document starts from.
+- **Partial community:** Only the dominant species become MAGs, so the counts cover part of the reads. The `mapped_pct` column of `reports/mapping_summary.tsv` shows how much of each sample aligned to the MAGs, and the relative abundances in `mag_relative_abundance_pct.tsv` include the row `unmapped`, so they can be compared between samples only when this share is similar.
+- **Presence by covered fraction:** A few reads can align to a genome through a region shared with another species. Hence we call a MAG present when a minimum share of its sequence is covered (`mag_covered_fraction.tsv`), instead of when its count is above zero. In a sample of low depth the covered fraction falls for every genome, so the limit should be fixed before testing and reported.
+- **Same samples, two uses:** The MAGs come from the same samples in which they are later compared, so a species abundant in one group is more likely to be rebuilt. The group labels never enter the step, but a species with no MAG is not absent, and its place is in the Kraken2 tables.
+
+Alpha diversity on MAG counts describes the recovered genomes and not the community, so richness and Shannon stay on the Kraken2 or sylph tables.
+
+## Roadmap: function (not in the pipeline yet)
+
+The next layer asks what the community can do rather than who is in it (functional profiling). HUMAnN, the usual tool for this, is not validated for long reads, so the routes for ONT data are gene calls on the contigs of the mags step annotated with KofamScan or eggNOG-mapper 2.1.15, or DIAMOND searches on the reads with `-F 15` (a frameshift-aware mode that DIAMOND documents for error-prone nanopore reads). Either route gives a table of gene functions per sample, which Omixer-RPM turns into gut-brain modules (GBMs, defined in Valles-Colomer 2019) and gut metabolic modules (GMMs). The resource figures behind each choice are in the roadmap section of [`specification.md`](specification.md), and this layer does not change the count tables this document starts from.
 
 ## Analysis choices to fix in advance
 
