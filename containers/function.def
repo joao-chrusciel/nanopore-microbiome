@@ -1,0 +1,49 @@
+Bootstrap: docker
+From: mambaorg/micromamba@{{ MICROMAMBA_DIGEST }}
+
+%post
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    micromamba install -y -n base -c conda-forge -c bioconda --strict-channel-priority \
+        pyrodigal={{ PYRODIGAL_VERSION }} \
+        mmseqs2={{ MMSEQS2_VERSION }} \
+        kofamscan={{ KOFAMSCAN_VERSION }} \
+        diamond={{ DIAMOND_VERSION }} \
+        bedtools={{ BEDTOOLS_VERSION }} \
+        samtools={{ SAMTOOLS_VERSION }} \
+        python={{ PYTHON_VERSION }} \
+        procps-ng={{ PROCPS_NG_VERSION }}
+    micromamba clean --all --yes
+    micromamba env export -n base --explicit > /opt/conda/environment.lock
+
+%environment
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    export PATH="/opt/conda/bin:$PATH"
+    export LANG="C.UTF-8"
+    export LC_ALL="C.UTF-8"
+
+%test
+    pyrodigal --version
+    mmseqs version
+    exec_annotation --version
+    diamond version
+    bedtools --version
+    samtools --version
+    python --version
+    ps --version
+
+%labels
+    author Joao Henrique Chrusciel
+    version {{ IMAGES_VERSION }}
+    base mambaorg/micromamba:{{ MICROMAMBA_TAG }}@{{ MICROMAMBA_DIGEST }}
+
+%help
+    Gene prediction, KEGG orthologs and target genes for nanopore-microbiome.
+
+    pyrodigal=={{ PYRODIGAL_VERSION }}
+    mmseqs2=={{ MMSEQS2_VERSION }}
+    kofamscan=={{ KOFAMSCAN_VERSION }}
+    diamond=={{ DIAMOND_VERSION }}
+    bedtools=={{ BEDTOOLS_VERSION }}
+    samtools=={{ SAMTOOLS_VERSION }}
+    python=={{ PYTHON_VERSION }}
+    procps-ng=={{ PROCPS_NG_VERSION }}
