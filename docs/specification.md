@@ -489,7 +489,7 @@ The label sizes decide how many tasks run at once: the local executor starts a t
 |---|---|---|---|---|---|
 | `cpu_low` | 2 | 4 GB | free CPUs and memory, `queueSize` | barcode report, cross-sample check, read statistics, read accounting, taxpasta, sylph-tax, MultiQC, single-file and model downloads, database manifest, contig catalogue, CoverM, MAG tables | small |
 | `cpu_mid` | 8 | 16 GB | free CPUs and memory, `queueSize` | demux, merge and deduplication, length and quality filter, NanoPlot, sylph profile, Kraken2, CheckM2 and GTDB-Tk archive downloads, read mapping to contigs and MAGs, dereplication, RNA genes | sylph about 5 GB |
-| `cpu_high` | 16 | 32 GB | free CPUs and memory, `queueSize` | host depletion, host index build, assembly, binning, CheckM2 | Hostile with minimap2 13 to 14 GB for long reads (Hostile paper); Deacon about 5 GB; metaMDBG 17 GB for 50 Gb of reads (nanoMDBG paper); SemiBin2 13.2 GB on one sample of 1.4 Gb (our measurement), 15 to 17 GB expected with about 20 samples |
+| `cpu_high` | 16 | 32 GB | free CPUs and memory, `queueSize` | host depletion, host index build, assembly, binning, CheckM2 | Hostile with minimap2 13 to 14 GB for long reads (Hostile paper); Deacon about 5 GB; metaMDBG 17 GB for 50 Gb of reads (nanoMDBG paper); SemiBin2 about 7.4 GB in the training with 18 samples (calculated), against about 25 GB without the change made in our image ([notes](pipeline_notes.md#binning)) |
 | `gtdbtk` | 8 | `--gtdbtk_memory` (32 GB) | `maxForks 1` | GTDB-Tk | about 15 GB for the comparison of 50 MAGs with the GTDB genomes (GTDB-Tk documentation), which is the size of each batch; the placement stays within the memory it is given |
 | `kraken2` | 8 | `--kraken2_memory` (32 GB) | `maxForks 1` | Kraken2 | the database is held in memory: 22.0 GB for UHGG v3.0 (less with memory mapping, [6.6](#66-kraken2-memory-and-memory-mapping)) |
 | `gpu` | 8 | 32 GB | `maxForks 1` | Dorado basecaller | 24.6 GB of GPU memory with HAC v6.1.0 and both modification models on one RTX 5090 (measured, [6.5](#65-gpu-one-task-at-a-time)); host memory not measured |
@@ -523,7 +523,7 @@ apptainer build --build-arg-file containers/versions.txt --warn-unused-build-arg
 | `profiling.sif` | `mambaorg/micromamba:2.9.0-debian12-slim`, by digest | Kraken2 2.17.2, taxpasta 0.7.0, sylph 1.0.0, sylph-tax 1.9.2, Python 3.12, pandas 2.2.3, procps-ng 4.0.6 |
 | `multiqc.sif` | `mambaorg/micromamba:2.9.0-debian12-slim`, by digest | MultiQC 1.35, procps-ng 4.0.6 |
 | `assembly.sif` | the same micromamba base | metaMDBG 1.4, minimap2 2.31, samtools 1.24, seqkit 2.14.0, CoverM 0.8.0, procps-ng 4.0.6 |
-| `binning.sif` | the same micromamba base | SemiBin2 2.6.2, procps-ng 4.0.6 |
+| `binning.sif` | the same micromamba base | SemiBin2 2.6.2 with two lines changed to lower its memory ([notes](pipeline_notes.md#binning)), procps-ng 4.0.6 |
 | `mag_quality.sif` | the same micromamba base | CheckM2 1.1.0, galah 0.8.0, barrnap 1.10.6, tRNAscan-SE 2.0.13, procps-ng 4.0.6 |
 | `gtdbtk.sif` | the same micromamba base | GTDB-Tk 2.9.0, procps-ng 4.0.6 |
 

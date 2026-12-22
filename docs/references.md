@@ -439,7 +439,7 @@ Delgado LF, Andersson AF. 2022. Evaluating metagenomic assembly approaches for b
 
 Pan S, Zhao XM, Coelho LP. 2023. SemiBin2: self-supervised contrastive learning leads to better MAGs for short- and long-read sequencing. *Bioinformatics* 39(Supplement_1):i21-i29. https://doi.org/10.1093/bioinformatics/btad209
 
-- **Version used:** 2.6.2, in `binning.sif`. Source: https://github.com/BigDataBiology/SemiBin
+- **Version used:** 2.6.2, in `binning.sif`, with two lines changed to lower the memory of the training, which give the same result ([`pipeline_notes.md`](pipeline_notes.md#binning)). Source: https://github.com/BigDataBiology/SemiBin
 - **Role:** multi-sample binning in long-read mode across the samples of the runs in `--study_runs`.
 
 ### Han, Wang and Zhu 2025
