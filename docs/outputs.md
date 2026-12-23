@@ -2,7 +2,7 @@
 
 This file describes every file that `nanopore-microbiome` v0.1.0 writes, where it lands and what each column means. We wrote it as a codebook (a data dictionary for every table), so that a researcher who did not run the pipeline can open any output and interpret it using only this file. How to run the steps is in the [README](../README.md), the reasons behind each module are in [`pipeline_notes.md`](pipeline_notes.md), and the procedures are glossed one by one in [`methods_glossary.md`](methods_glossary.md).
 
-The pipeline starts from the raw signal that an Oxford Nanopore Technologies (ONT) sequencer writes to POD5 files (ONT's raw signal format) and ends with tables of read counts per bacterial taxon for each sample. It runs in five steps chosen with `--step` (`databases`, `basecalling`, `preprocessing`, `profiling` and `study`), and the sections below follow that order, so any number in a table can be traced back to the step that produced it.
+The pipeline starts from the raw signal that an Oxford Nanopore Technologies (ONT) sequencer writes to POD5 files (ONT's raw signal format) and ends with tables of read counts per bacterial taxon for each sample. It runs in eight steps chosen with `--step` (`databases`, `basecalling`, `preprocessing`, `profiling`, `study`, `mags`, `function` and `methylation`), and the sections below follow that order, so any number in a table can be traced back to the step that produced it.
 
 The pipeline has not yet run end to end on real data, so its tables have only been produced by the stub test, a run in which each tool is replaced by a placeholder command that writes empty files, or files with only a header and at most a few made-up rows (the three processes that build our own tables, `barcode_counts.tsv`, `cross_sample_duplicates.tsv` and `read_accounting.tsv`, are the exception, running their real code on those placeholders), and by a set of scenario tests of single checks, such as a stale FASTQ left by an earlier execution or a samplesheet barcode with no basecalling output. Hence the column lists below come from reading the code, not from real output. The few points we could not confirm this way are collected in [Facts to confirm on the first real run](#facts-to-confirm-on-the-first-real-run).
 
@@ -15,6 +15,9 @@ The pipeline has not yet run end to end on real data, so its tables have only be
 1. [Preprocessing outputs](#preprocessing-outputs)
 1. [Profiling outputs](#profiling-outputs)
 1. [Study outputs](#study-outputs)
+1. [MAG outputs](#mag-outputs)
+1. [Function outputs](#function-outputs)
+1. [Methylation outputs](#methylation-outputs)
 1. [Pipeline information](#pipeline-information)
 1. [Database manifest](#database-manifest)
 1. [Table for each analysis](#table-for-each-analysis)
@@ -165,6 +168,33 @@ The `study` step merges the per-run tables of the runs listed in `--study_runs` 
       samples.tsv
       design_table.tsv                              only with a group column in the samplesheet
       design_check.txt                              only with a group column in the samplesheet
+```
+
+The `mags` step reads the clean FASTQ files of the same runs and writes its own subfolder of the study, so the count tables above are never touched by it. The columns of each file are described under [MAG outputs](#mag-outputs).
+
+```txt
+<results_root>/
+  study_<project_name>/
+    mags/
+      assembly/
+        <sample_id>.contigs.fasta.gz                contigs of one sample
+        <sample_id>.contigs.tsv                     length, coverage and circularity of each contig
+        coassembly.contigs.{fasta.gz,tsv}           optional (--enable_coassembly true)
+      genomes/<mag>.fa                              one representative genome per species
+      taxonomy/
+        gtdbtk_summary.tsv                          optional (--enable_gtdbtk true)
+        gtdbtk.log                                  optional (--enable_gtdbtk true)
+      tables/
+        mags.tsv
+        bins.tsv
+        contig_to_mag.tsv
+        mag_read_counts.tsv
+        mag_relative_abundance_pct.tsv
+        mag_mean_coverage.tsv
+        mag_covered_fraction.tsv
+      reports/
+        assembly_summary.tsv
+        mapping_summary.tsv
 ```
 
 ### Run records
@@ -553,6 +583,115 @@ Warnings: group and run fully confounded (every run holds a single group; this w
 
 The samples are those of each run's sample manifest, so a sample with `clean_reads` 0 is listed and counted although it has no column in the count tables, while a sample of a manifest that the samplesheet does not list (such as a `<run_id>_unclassified` pseudo-sample) is left out of the design files with a warning. In the samplesheet, a group starts with a letter or digit and uses only letters, digits, `_`, `.` or `-`; when the column is present it must be filled in every row, and all rows of one sample must carry the same group. The check knows runs, not flow cells, so when the reloads of a flow cell have their own `run_id`, it counts them as separate runs. Nothing deletes the `design/` folder, so a later study execution without `--samplesheet`, or with a samplesheet without `group`, leaves the files of an earlier execution that it does not write in place.
 
+## MAG outputs
+
+**Path:** `<results_root>/study_<project_name>/mags/`.
+
+A MAG (metagenome-assembled genome) is a draft genome rebuilt from the reads of a mixed sample: overlapping reads are joined into contigs (assembly), contigs that behave as one organism are grouped into bins (binning), and the bins that are complete enough and clean enough are kept, one per species. Each MAG is named after the assembly and the bin it came from, so `S001.bin12` is bin 12 of the assembly of sample S001 and `coassembly.bin3` is bin 3 of the pooled assembly of all samples. The name says where the genome was recovered, not where it lives, since the abundance tables give its reads in every sample.
+
+### MAG and bin tables
+
+`tables/mags.tsv` has one row per MAG, and `tables/bins.tsv` has one row for every bin, including those that failed the quality thresholds, so the reader can see what was left out and by how much.
+
+| Column | File | Meaning |
+|---|---|---|
+| `mag` | both | Name of the MAG; in `bins.tsv`, the MAG that represents the bin after dereplication, or `NA` when the bin failed the quality thresholds |
+| `bin` | `bins.tsv` | Name of the bin |
+| `taxonomy` | `mags.tsv` | GTDB lineage given by GTDB-Tk (`NA` with `--enable_gtdbtk false`); an empty `s__` means that no GTDB species is within reach, that is, a possible new species |
+| `cluster_size` | `mags.tsv` | Number of bins of the same species that this MAG represents |
+| `cluster_sets` | `mags.tsv` | Assemblies in which the species was recovered (sample names and `coassembly`) |
+| `source_set` | both | Assembly the genome came from |
+| `quality_class` | both | MIMAG class (Bowers 2017): `high` with completeness above 90%, contamination below 5%, the 5S, 16S and 23S rRNA genes and tRNAs for at least 18 amino acids; `medium` with completeness of at least 50% and contamination below 10%; `low` otherwise |
+| `near_complete` | both | `yes` with completeness above 90% and contamination below 5%, whatever the RNA genes |
+| `completeness_pct`, `contamination_pct` | both | CheckM2 estimates: the share of the expected genes that was found, and the share that seems to belong to another genome |
+| `genome_size_bp`, `contigs`, `n50_bp`, `gc_content`, `coding_sequences` | both | Size, number of contigs, contig N50 (half of the genome is in contigs at least this long), GC fraction and predicted genes, from CheckM2 |
+| `rrna_5s`, `rrna_16s`, `rrna_23s` | both | Complete rRNA genes found by barrnap (partial hits are not counted); `NA` for bins below the quality thresholds |
+| `trna_amino_acids` | both | Number of the 20 standard amino acids with at least one tRNA gene, from tRNAscan-SE; `NA` for bins below the quality thresholds |
+
+`tables/contig_to_mag.tsv` links each contig (`contig`) to its MAG (`mag`), and `assembly/<set>.contigs.tsv` gives, for every contig of an assembly, its name in our files (`contig`), the assembly (`set`), the name given by the assembler (`assembler_name`), its length in bases (`length`), the coverage estimated by the assembler (`assembler_coverage`) and whether it closes into a circle (`circular`, `yes` or `no`), which is what a complete bacterial chromosome or plasmid does.
+
+### MAG abundance tables
+
+Four tables have one row per MAG and one column per sample, all of them built from the same alignment of each sample's clean reads against the whole set of MAGs. A read counts for a MAG when it aligns with at least `mag_min_read_identity` (90%) identity over at least `mag_min_read_aligned` (50%) of its length.
+
+| File | Value | Use |
+|---|---|---|
+| `mag_read_counts.tsv` | Reads assigned to the MAG | Integer counts for the differential-abundance models |
+| `mag_relative_abundance_pct.tsv` | Percentage of the sample that belongs to the MAG, corrected for genome size (CoverM `relative_abundance`); the row `unmapped` is the percentage of the reads that match no MAG | Figures, and the share of each community that the MAGs represent |
+| `mag_mean_coverage.tsv` | Mean number of times each base of the MAG was sequenced | Depth of each genome in each sample |
+| `mag_covered_fraction.tsv` | Fraction of the bases of the MAG covered by at least one read | Presence of the genome in the sample |
+
+The tables are raw, with no presence filter, in the same way as the Kraken2 tables: a genome that is absent from a sample can still collect a few reads from conserved genes of a relative. `mag_covered_fraction.tsv` exists to separate the two situations, because the reads of a genome that is really there spread over it, while stray reads pile up on a few genes. As a reference, for a genome sequenced at a mean coverage of 0.5, about 39% of its bases are expected to be covered when the reads fall at random (`1 - exp(-coverage)`), so a much lower fraction at the same coverage points to stray reads. The threshold is an analysis decision and no value is standard for long reads.
+
+### Assembly and mapping summaries
+
+| File | Columns |
+|---|---|
+| `reports/assembly_summary.tsv` | One row per assembly: `set`, `contigs`, `total_bp`, `n50_bp`, `longest_bp` and `circular_contigs`, after the minimum contig length |
+| `reports/mapping_summary.tsv` | One row per sample and reference: `sample_id`, `reference` (`catalogue`, the contigs of all single-sample assemblies together; `coassembly`; or `mags`), `reads`, `mapped_reads` and `mapped_pct`, before the identity filter of the abundance tables |
+
+`mapped_pct` against `catalogue` and `coassembly` says how much of the community was assembled at all, and the `unmapped` row of `mag_relative_abundance_pct.tsv` says how much of it is represented by a MAG. The reads outside the MAGs are not lost, since the Kraken2 tables count them, which is the reason to keep both views.
+
+## Function outputs
+
+**Path:** `<results_root>/study_<project_name>/function/`.
+
+The function step asks what the community is able to do, and for that it predicts the genes on the contigs of the mags step, gives each gene a KEGG ortholog when one fits (a KO, that is, a family of genes that do the same job in different organisms), and measures every gene in every sample from its clean reads. A gene in these tables is DNA, so the tables show the capacity of the community and not which genes were active.
+
+### Gene tables
+
+| File | Content |
+|---|---|
+| `genes/genes.tsv.gz` | One row per predicted gene: `gene`, `contig`, `start`, `end`, `strand`, `partial` (`00` for a complete gene, `10`, `01` or `11` when its left end, its right end or both are cut by the end of the contig), `representative` (the gene that stands for its cluster in the annotation), `ko` and `ko_score` (best KO above the threshold of its family), `other_kos` (other KOs above their thresholds) and `mag` (`NA` for contigs outside the MAGs) |
+| `genes/representatives.faa.gz` | Protein sequence of each cluster representative |
+| `tables/ko_definitions.tsv` | One row per KO found: `ko`, `definition`, `genes` (number of genes with it) and `single_copy_marker` (`yes` for the ribosomal proteins that measure the number of genomes) |
+| `tables/mag_ko_gene_counts.tsv` | Number of genes with each KO (rows) in each MAG (columns), written when at least one MAG has an annotated gene |
+
+### KO tables
+
+Three tables have one row per KO and one column per sample.
+
+| File | Value | Use |
+|---|---|---|
+| `tables/ko_read_counts.tsv` | Alignments of the sample to the genes of the KO | Integer counts for the differential-abundance models |
+| `tables/ko_mean_depth.tsv` | Sum, over the genes of the KO, of the mean number of times each base was sequenced | Input for module tools and for other normalizations |
+| `tables/ko_copies_per_genome.tsv` | Depth of the KO divided by the depth of one genome | Comparison between samples and figures |
+
+*Copies per genome:* The value says how many copies of the gene an average genome of that community carries, so 0.10 means about one genome in ten, if each carrier has one copy. The depth of one genome is the median depth of 16 ribosomal proteins that almost every bacterium has exactly once. A percentage of the reads would not answer this, because a community with larger genomes dilutes every gene. The value is `NA` for a sample in which more than half of these proteins were not found.
+
+A read long enough to cover three genes counts once for each of them, so the columns of `ko_read_counts.tsv` do not add up to the number of reads.
+
+### Target gene tables
+
+Written only with `--target_proteins` or `--target_kos`.
+
+| File | Content |
+|---|---|
+| `tables/target_genes.tsv` | One row per target and gene found: `target`, `gene`, `evidence` (`sequence`, `ko` or both), `target_sequence`, `identity_pct`, `target_coverage_pct`, `ko`, `contig` and `mag` |
+| `tables/target_read_counts.tsv`, `tables/target_copies_per_genome.tsv` | The same two measures of the KO tables, one row per target and one column per sample; a target that was not found stays as a row of zeros |
+
+### Function summary
+
+`reports/function_summary.tsv` has one row per sample: `reads`, `mapped_reads` and `mapped_pct` (before the identity filter), `genes_covered`, `annotated_depth_pct` (share of the gene depth that has a KO), `genome_depth` (median depth of the ribosomal proteins), `single_copy_kos_found` and `single_copy_kos_searched`. A low `mapped_pct` or a `genome_depth` near zero says that the sample is too shallow for the tables to be read alone.
+
+## Methylation outputs
+
+**Path:** `<results_root>/study_<project_name>/methylation/`.
+
+Bacteria mark their own DNA by adding a methyl group to one base of a short sequence (a motif), usually every time it appears in the genome, and Dorado recognizes these marks in the electrical signal. The methylation step finds the marked motifs of each MAG and measures, in each sample, how many of the readings of those positions are methylated. Three modifications are called with the default models: 6mA (on adenine), 5mC and 4mC (on cytosine).
+
+| File | Content |
+|---|---|
+| `tables/motifs.tsv` | One row per motif found in a MAG: `mag`, `taxonomy`, `modification`, `mod_code`, `motif`, `offset` (position of the marked base in the motif, starting at 0), `frac_mod`, `high_count`, `low_count` and `mid_count` |
+| `tables/motif_methylation.tsv` | One row per sample and motif: `sites_covered`, `valid_calls` (readings that passed the confidence threshold), `modified_calls` and `methylation_pct` |
+| `tables/motif_methylation_pct.tsv` | The same percentages with one row per motif and one column per sample; `NA` where the sample has fewer than `motif_min_calls` valid readings |
+| `tables/mag_modification.tsv` | One row per MAG and modification, over all the positions of the genome and not only the motifs: `positions_covered`, `valid_calls`, `modified_calls` and `modified_pct` |
+| `reports/call_thresholds.tsv` | Confidence threshold of each sample and base, and the median that was applied to all samples |
+
+*Reading a motif:* `GGAAAC` with offset 4 and `frac_mod` 0.99 means that the fifth base of the motif is methylated at almost every place where the motif occurs. `high_count` is the number of places with more than 60% of the readings methylated, `low_count` those with less than 20%, `mid_count` those in between, and `frac_mod` is high / (high + low).
+
+*Limits:* The motifs are searched with the reads of all samples together, so a motif that only one strain methylates can fall in the middle range and be missed. A MAG with little coverage or few contigs may have no row in `motifs.tsv`, which means that the search had too few positions, and not that the species has no methylation. A few percent of modified calls outside the motifs are expected from errors of the model, so a low value in `mag_modification.tsv` is not evidence of methylation.
+
 ## Pipeline information
 
 **Path:** `<results_root>/pipeline_info/`.
@@ -571,19 +710,19 @@ Together with the commit hash of the repository, the database manifests and the 
 
 **Path:** `<databases_root>/db_manifest_<timestamp>.tsv`.
 
-Each execution of `--step databases` that downloads something writes one manifest listing every file it downloaded or built in that execution, with its size and SHA-256 hash (a fingerprint that changes if a single byte of the file changes). Rows are sorted. Only the groups requested with `--databases` are considered (one or more of `dorado_models`, `kraken2`, `sylph` and `host`; any other value stops the step).
+Each execution of `--step databases` that downloads something writes one manifest listing every file it downloaded or built in that execution, with its size and SHA-256 hash (a fingerprint that changes if a single byte of the file changes). Rows are sorted. Only the groups requested with `--databases` are considered (one or more of `dorado_models`, `kraken2`, `sylph`, `host`, `checkm2` and `gtdbtk`; any other value stops the step).
 
 Before downloading, the step checks which of the requested files are already under `<databases_root>` and skips them, logging `Already in <databases_root>, not downloaded again: ...` for each one. For the host, both the `.fa.gz` and the `.mmi` must be there; for a Kraken2 archive such as PlusPF, the files `hash.k2d`, `opts.k2d` and `taxo.k2d`; for a dorado model, its folder. This check replaces `-resume` (Nextflow's option to reuse finished tasks), which cannot help here because each finished download is moved out of `work/` into `<databases_root>`. A skipped file is not listed in the new manifest; its size and SHA-256 are in the manifest of the execution that downloaded it, unless that execution failed, in which case the files it finished reach `<databases_root>` without any manifest (see [`databases.md`](databases.md#the-manifest)). Hence a database set built over several executions is described by several manifests, and an execution that finds everything in place downloads nothing and, as we read the code, writes no new manifest. The check looks only at whether a file exists, not at its content, so a file damaged after its download is not caught here; comparing its SHA-256 with the earlier manifest is the way to verify it.
 
 | Column | Meaning |
 |---|---|
-| `kind` | Type of reference: `kraken2`, `sylph`, `sylph_taxonomy`, `host`, `deacon` or `dorado_model` (archives of kind `kraken2_tar` are listed as `kraken2`, one row per extracted file) |
+| `kind` | Type of reference: `kraken2`, `sylph`, `sylph_taxonomy`, `host`, `deacon`, `checkm2`, `gtdbtk` or `dorado_model` (archives of kind `kraken2_tar` are listed as `kraken2`, one row per extracted file) |
 | `name` | Name of the database, index or model, as in `references/database_catalog.tsv` or the model name |
 | `file` | Path of the file inside its folder: `<kind>/<name>/` for most references, `host/` for the host FASTA and index, and `dorado_models/` for models, where the value is the model folder (`<model>/`) |
 | `source` | Download URL, or `dorado download` for models |
 | `bytes` | File size in bytes; for a dorado model, the total size of its folder |
 | `sha256` | SHA-256 of the file; for a dorado model, the SHA-256 of the list of its files' SHA-256 values and paths, sorted by path |
-| `upstream_checksum` | The kind of check made against the provider, not the provider's value: `md5` or `sha256` (checked against `references/database_catalog.tsv`), `none` (the provider publishes no checksum), `md5_of_archive` (the archive was checked before extraction and then deleted) or `tree_sha256` (dorado models: no checksum from ONT is checked; the label only says that `sha256` is the hash of the folder's file list) |
+| `upstream_checksum` | The kind of check made against the provider, not the provider's value: `md5` or `sha256` (checked against `references/database_catalog.tsv`), `none` (the provider publishes no checksum), `md5_of_archive` (the archive was checked before extraction and then deleted), `sha256_of_file` (the file named in the catalog was checked after extraction) or `tree_sha256` (dorado models: no checksum from ONT is checked; the label only says that `sha256` is the hash of the folder's file list) |
 
 The manifest matters most for UHGG v3.0. MGnify published it as a soft release without checksums (the Kraken2 files are dated 2026-09-30), so its catalog rows say `none` and the manifest's `sha256` column is our only record of the snapshot we used. For the host genome, both the downloaded FASTA and the locally built `.mmi` index are listed, and the upstream check refers to the FASTA.
 
@@ -598,6 +737,8 @@ The pipeline stops at the tables, and the statistics happen in R (see [`downstre
 | Family level | `kraken2_family_counts.tsv` | Descriptive or sensitivity analysis only: the taxon-specific measurement bias (from DNA extraction, genome size and similar steps) cancels out when the ratio between two species is compared across samples, but not for sums of species such as a family total (McLaren 2019), so family results do not carry the same weight as species results |
 | Depth, host fraction and classification rate of each sample | `study_<project_name>/reports/read_accounting.tsv` | One row per sample; `clean_reads` or `kraken2_reads` give the depth covariate, `run_id` the run (the flow-cell block when each run is one flow cell), `clean_n50` the read-length check |
 | Study design | `study_<project_name>/design/samples.tsv`, `design_table.tsv` and `design_check.txt` | Group and run of each sample, the samples of each group in each run, and the warnings when group and run are confounded |
+| Genomes of the dominant species, their quality and taxonomy | `study_<project_name>/mags/tables/mags.tsv` and `mags/genomes/` | One representative genome per species, with completeness, contamination and MIMAG class |
+| Abundance of each genome between groups | `study_<project_name>/mags/tables/mag_read_counts.tsv`, with `mag_covered_fraction.tsv` for presence | Integer counts per genome; complements the species counts, never replaces them, since the MAGs cover only the part of the community that assembled |
 | Barcode check | `<run_id>/preprocessing/reports/barcode_counts.tsv` and `cross_sample_duplicates.tsv` | Carryover, missing barcodes and reads shared between samples |
 | Second method against Kraken2 | `sylph_sequence_abundance.tsv` (and `sylph_taxonomic_abundance.tsv`) | Independent cross-check after the synonym table; never a source of counts |
 | Another rank, or the reads that stopped above species | `kraken2_all_ranks_counts_long.tsv` | Direct counts for every taxon at every rank |

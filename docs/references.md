@@ -16,13 +16,14 @@ We checked every DOI on 2026-10-26 (the HumGut entry, added later, on 2026-12-15
 - [Taxonomic profiling and databases](#taxonomic-profiling-and-databases)
 - [Benchmarks and evidence](#benchmarks-and-evidence)
 - [Downstream statistics (R, outside the pipeline)](#downstream-statistics-r-outside-the-pipeline)
-- [Roadmap: assembly and functional profiling](#roadmap-assembly-and-functional-profiling)
+- [Assembly and MAGs](#assembly-and-mags)
+- [Function and methylation](#function-and-methylation)
 - [Project practices](#project-practices)
 - [Unverified points](#unverified-points)
 
 ## Workflow and containers
 
-The pipeline is a set of Nextflow processes, and each process runs inside one of four Apptainer images (`dorado.sif`, `preprocessing.sif`, `profiling.sif` and `multiqc.sif`). We split the images for two concrete reasons, the license of dorado and a dependency conflict between MultiQC and NanoPlot, so each entry below says which image holds the tool. Keeping one tool group per image also means that updating one tool rebuilds only one image, limiting the chance of an unnoticed change elsewhere.
+The pipeline is a set of Nextflow processes, and each process runs inside one of ten Apptainer images (`dorado.sif`, `preprocessing.sif`, `profiling.sif`, `multiqc.sif` and, for the mags step, `assembly.sif`, `binning.sif`, `mag_quality.sif` and `gtdbtk.sif`). We split the images because of the license of dorado, a dependency conflict between MultiQC and NanoPlot and the size of the MAG tools, so each entry below says which image holds the tool. Keeping one tool group per image also means that updating one tool rebuilds only one image, limiting the chance of an unnoticed change elsewhere.
 
 ### Nextflow
 
@@ -65,7 +66,7 @@ Stamouli S, Beber ME, Normark T, Christensen TA, Andersson-Li L, Borry M, Jamy M
 Krakau S, Straub D, Gourlé H, Gabernet G, Nahnsen S. 2022. nf-core/mag: a best-practice pipeline for metagenome hybrid assembly and binning. *NAR Genomics and Bioinformatics* 4(1):lqac007. https://doi.org/10.1093/nargab/lqac007
 
 - **Versions consulted:** nf-core/taxprofiler 2.0.1 (https://github.com/nf-core/taxprofiler/releases/tag/2.0.1) and nf-core/mag 5.5.0 (https://github.com/nf-core/mag/releases/tag/5.5.0).
-- **Role:** we did not run either pipeline, since neither accepts POD5 nor removes duplicated read IDs, and taxprofiler starts from FASTQ files (plain-text read sequences with a quality score per base). We did borrow their interfaces and defaults: taxpasta tables for the Kraken2 output, a minimum read length of 1,000 bp, and host removal (nf-core's name for what we call host depletion; the two terms mean the same thing) by minimap2 alignment keeping only the unmapped reads. nf-core/mag 5.5.0 stays an option for assembling the host-free FASTQ (see the [Roadmap](#roadmap-assembly-and-functional-profiling)). The bioRxiv API listed no published version of the taxprofiler preprint on 2026-10-26.
+- **Role:** we did not run either pipeline, since neither accepts POD5 nor removes duplicated read IDs, and taxprofiler starts from FASTQ files (plain-text read sequences with a quality score per base). We did borrow their interfaces and defaults: taxpasta tables for the Kraken2 output, a minimum read length of 1,000 bp, and host removal (nf-core's name for what we call host depletion; the two terms mean the same thing) by minimap2 alignment keeping only the unmapped reads. nf-core/mag 5.5.0 stays an alternative to the mags step, starting from the host-free FASTQ files. The bioRxiv API listed no published version of the taxprofiler preprint on 2026-10-26.
 
 ### ONT EPI2ME workflows (consulted, not run)
 
@@ -416,23 +417,30 @@ Ma S, Shungin D, Mallick H, Schirmer M, Nguyen LH, Kolde R, Franzosa E, Vlamakis
 - **Version planned:** not chosen.
 - **Role:** batch correction kept as a sensitivity analysis only, for example if failed samples break the balance of groups within a flow cell.
 
-## Roadmap: assembly and functional profiling
+## Assembly and MAGs
 
-Version 0.1.0 does not assemble genomes, and the references below support the assembly layer planned for a later version. A MAG (metagenome-assembled genome) is a genome rebuilt from the reads of a mixed sample and then grouped (binned) by sequence composition and coverage. None of these tools is in the current images.
+The references below support the mags step, which rebuilds genomes from the clean reads (MAGs, metagenome-assembled genomes, that is, contigs of a mixed sample grouped, or binned, by sequence composition and coverage). The tools live in four images of their own (`assembly.sif`, `binning.sif`, `mag_quality.sif` and `gtdbtk.sif`), and the citations added on 2026-12-22 were checked against PubMed.
 
 ### nanoMDBG (metaMDBG)
 
 Benoit G, James R, Raguideau S, Alabone G, Goodall T, Chikhi R, Quince C. 2026. High-quality metagenome assembly from nanopore reads with nanoMDBG. *Nature Communications* 17:3556. https://doi.org/10.1038/s41467-026-69760-y
 
-- **Version planned:** metaMDBG 1.4 (nanoMDBG mode, `--in-ont`). Source: https://github.com/GaetanBenoitDev/metaMDBG
-- **Role:** the planned assembler. On 50 Gbp of ONT human gut data it took about 5 h and 17 GB of peak memory, against about 8 h and 115 GB for metaFlye, which suggests it fits within the 32 GB that the largest tasks of the pipeline request (not yet tested in this pipeline).
+- **Version used:** metaMDBG 1.4 (nanoMDBG mode, `--in-ont`), in `assembly.sif`. Source: https://github.com/GaetanBenoitDev/metaMDBG
+- **Role:** the assembler. On 50 Gbp of ONT human gut data it took about 5 h and 17 GB of peak memory, against about 8 h and 115 GB for metaFlye, and recovered about 80 near-complete MAGs against 59.
+
+### Delgado and Andersson 2022
+
+Delgado LF, Andersson AF. 2022. Evaluating metagenomic assembly approaches for biome-specific gene catalogues. *Microbiome* 10(1):72. https://doi.org/10.1186/s40168-022-01259-2
+
+- **Supports:** running both the assembly of each sample and the co-assembly of all samples. The combination gave a larger non-redundant gene set, with more complete genes, than either approach alone.
+- **Limit:** short reads from 124 Baltic Sea samples, evaluated by gene content and not by MAGs.
 
 ### SemiBin2
 
 Pan S, Zhao XM, Coelho LP. 2023. SemiBin2: self-supervised contrastive learning leads to better MAGs for short- and long-read sequencing. *Bioinformatics* 39(Supplement_1):i21-i29. https://doi.org/10.1093/bioinformatics/btad209
 
-- **Version planned:** not pinned yet; candidate 2.5.0, since 2.6.0 (2026-10-13) is too recent to pin. Source: https://github.com/BigDataBiology/SemiBin
-- **Role:** multi-sample binning in long-read mode within each flow cell.
+- **Version used:** 2.6.2, in `binning.sif`, with two lines changed to lower the memory of the training, which give the same result ([`pipeline_notes.md`](pipeline_notes.md#binning)). Source: https://github.com/BigDataBiology/SemiBin
+- **Role:** multi-sample binning in long-read mode across the samples of the runs in `--study_runs`.
 
 ### Han, Wang and Zhu 2025
 
@@ -440,27 +448,91 @@ Han H, Wang Z, Zhu S. 2025. Benchmarking metagenomic binning tools on real datas
 
 - **Supports:** multi-sample binning with SemiBin2.
 - **Findings:** multi-sample binning (each sample assembled on its own, contigs binned with coverage from all samples) beat single-sample binning on long reads, and SemiBin2 was among the top three binners for long-read multi-sample data.
-- **Limit:** co-assembly binning was benchmarked only for short reads, so the paper supports per-sample assembly rather than pooling the reads of a flow cell.
+- **Limit:** co-assembly binning was benchmarked only for short reads, so the paper supports the assembly of each sample and says nothing about the pooled assembly of long reads, which `enable_coassembly` turns off.
 
 ### CheckM2
 
 Chklovski A, Parks DH, Woodcroft BJ, Tyson GW. 2023. CheckM2: a rapid, scalable and accurate tool for assessing microbial genome quality using machine learning. *Nature Methods* 20(8):1203-1212. https://doi.org/10.1038/s41592-023-01940-w
 
-- **Version planned:** CheckM2 1.1.0 with DIAMOND 2.1.11, since its reference database v3 is compatible with that DIAMOND version specifically. Source: https://github.com/chklovski/CheckM2
-- **Role:** estimates the completeness and contamination of each MAG.
+- **Version used:** CheckM2 1.1.0 with its reference database version 3 (https://zenodo.org/records/14897628), in `mag_quality.sif`. Source: https://github.com/chklovski/CheckM2
+- **Role:** estimates the completeness and contamination of each genome.
 
-### skani
+### MIMAG standard
+
+Bowers RM, Kyrpides NC, Stepanauskas R, Harmon-Smith M, Doud D, Reddy TBK, et al. 2017. Minimum information about a single amplified genome (MISAG) and a metagenome-assembled genome (MIMAG) of bacteria and archaea. *Nature Biotechnology* 35(8):725-731. https://doi.org/10.1038/nbt.3893
+
+- **Used for:** the quality classes of the `quality` column in `mags.tsv` and the default limits of `mag_min_completeness` and `mag_max_contamination`.
+
+### galah and skani
 
 Shaw J, Yu YW. 2023. Fast and robust metagenomic sequence comparison through sparse chaining with skani. *Nature Methods* 20(11):1661-1665. https://doi.org/10.1038/s41592-023-02018-3
 
-- **Version planned:** not pinned yet; candidate 0.3.2, whose sketches match the pre-sketched GTDB R226 database (0.4.0 changes the sketch format). That database is R226, not the r232 used elsewhere, so MAG names would need a crosswalk. Source: https://github.com/bluenote-1577/skani
-- **Role:** species assignment of MAGs by ANI against GTDB genomes, used in place of GTDB-Tk, which needs about 140 GB of memory for bacteria, far more than any step of the pipeline.
+- **Version used:** galah 0.8.0 (https://github.com/wwood/galah), which calls skani for the comparisons (its version is resolved when `mag_quality.sif` is built and listed in the image).
+- **Role:** groups genomes of the same species at 95% ANI and keeps the best one.
+
+### Jain et al. 2018
+
+Jain C, Rodriguez-R LM, Phillippy AM, Konstantinidis KT, Aluru S. 2018. High throughput ANI analysis of 90K prokaryotic genomes reveals clear species boundaries. *Nature Communications* 9(1):5114. https://doi.org/10.1038/s41467-018-07641-9
+
+- **Supports:** 95% ANI as the species boundary (`mag_ani`). Of about 8 billion genome pairs, 99.8% had more than 95% ANI within a species or less than 83% between species.
+
+### GTDB-Tk
+
+Chaumeil PA, Mussig AJ, Hugenholtz P, Parks DH. 2022. GTDB-Tk v2: memory friendly classification with the genome taxonomy database. *Bioinformatics* 38(23):5315-5316. https://doi.org/10.1093/bioinformatics/btac672
+
+- **Version used:** GTDB-Tk 2.9.0 with the GTDB r232 reference package, in `gtdbtk.sif`. Source: https://github.com/Ecogenomics/GTDBTk
+- **Role:** names each MAG in the same taxonomy release as the default Kraken2 and sylph databases, down to the lowest rank its position in the reference tree supports.
+
+### CoverM
+
+Aroney STN, Newell RJP, Nissen JN, Camargo AP, Tyson GW, Woodcroft BJ. 2025. CoverM: read alignment statistics for metagenomics. *Bioinformatics* 41(4):btaf147. https://doi.org/10.1093/bioinformatics/btaf147
+
+- **Version used:** 0.8.0, in `assembly.sif`. Source: https://github.com/wwood/CoverM
+- **Role:** counts the reads of each sample aligned to each MAG and computes relative abundance, mean coverage and covered fraction.
+
+### tRNAscan-SE and barrnap
+
+Chan PP, Lin BY, Mak AJ, Lowe TM. 2021. tRNAscan-SE 2.0: improved detection and functional classification of transfer RNA genes. *Nucleic Acids Research* 49(16):9077-9096. https://doi.org/10.1093/nar/gkab688
+
+- **Version used:** tRNAscan-SE 2.0.13 and barrnap 1.10.6 (no paper; https://github.com/tseemann/barrnap), both in `mag_quality.sif`.
+- **Role:** find the tRNA and rRNA genes that the high-quality class of MIMAG requires.
 
 ### Sereika et al. 2022
 
 Sereika M, Kirkegaard RH, Karst SM, Michaelsen TY, Sørensen EA, Wollenberg RD, Albertsen M. 2022. Oxford Nanopore R10.4 long-read sequencing enables the generation of near-finished bacterial genomes from pure cultures and metagenomes without short-read or reference polishing. *Nature Methods* 19(7):823-826. https://doi.org/10.1038/s41592-022-01539-7
 
-- **Supports:** skipping polishing by default. R10.4 reads alone produced near-finished MAGs.
+- **Supports:** no separate polishing step. R10.4 reads alone produced near-finished MAGs.
+
+## Function and methylation
+
+The references below support the function step, which annotates and counts the genes of the assembled sequences, and the methylation step, which finds the methylated motifs of each MAG.
+
+### KofamScan and KOfam
+
+Aramaki T, Blanc-Mathieu R, Endo H, Ohkubo K, Kanehisa M, Goto S, Ogata H. 2020. KofamKOALA: KEGG Ortholog assignment based on profile HMM and adaptive score threshold. *Bioinformatics* 36(7):2251-2252. https://doi.org/10.1093/bioinformatics/btz859
+
+- **Version used:** KofamScan 1.3.0 with the KOfam archive of 2026-10-01.
+- **Supports:** assigning KEGG orthologs with one score threshold per family, with accuracy comparable to the best tools in the paper.
+
+### MMseqs2 Linclust
+
+Steinegger M, Söding J. 2018. Clustering huge protein sequence sets in linear time. *Nature Communications* 9(1):2542. https://doi.org/10.1038/s41467-018-04964-5
+
+- **Version used:** MMseqs2 18-8cc5c (`easy-linclust`).
+- **Supports:** grouping nearly identical proteins before the annotation, in a time that grows in proportion to their number.
+
+### Single-copy ribosomal proteins
+
+Hug LA, Baker BJ, Anantharaman K, Brown CT, Probst AJ, Castelle CJ, et al. 2016. A new view of the tree of life. *Nature Microbiology* 1:16048. https://doi.org/10.1038/nmicrobiol.2016.48
+
+- **Supports:** the set of 16 ribosomal proteins whose median depth stands for one genome. The paper used them to build a tree, so their use as a ruler of genome copies is our choice, tested on public reads ([`pipeline_notes.md`](pipeline_notes.md#function_tables)).
+
+### modkit
+
+Oxford Nanopore Technologies. modkit. https://github.com/nanoporetech/modkit (documentation: https://software-docs.nanoporetech.com/modkit/)
+
+- **Version used:** 0.6.4.
+- **Supports:** the counts of modified bases per position, the confidence threshold (10th percentile by default) and the search for methylated motifs.
 
 ### Gut-brain and gut metabolic modules
 
@@ -468,8 +540,8 @@ Valles-Colomer M, Falony G, Darzi Y, Tigchelaar EF, Wang J, Tito RY, et al. 2019
 
 Vieira-Silva S, Falony G, Darzi Y, Lima-Mendez G, Garcia Yunta R, Okuda S, et al. 2016. Species-function relationships shape ecological properties of the human gut microbiome. *Nature Microbiology* 1(8):16088. https://doi.org/10.1038/nmicrobiol.2016.88
 
-- **Version planned:** Omixer-RPM (https://github.com/raeslab/omixer-rpm; no version number is shown for the program, not verified) with the gut-brain module definitions from https://github.com/raeslab/GBMs.
-- **Role:** turning a table of KEGG orthologs (KOs, gene families with a known function in the Kyoto Encyclopedia of Genes and Genomes) into module abundances: gut-brain modules (GBMs, Valles-Colomer 2019) and gut metabolic modules (GMMs, Vieira-Silva 2016). The KO table would come from annotating assemblies (KofamScan or eggNOG-mapper 2.1.15), because HUMAnN has no documented support for long reads. This is the layer that could connect the gut microbiome to neuroactive pathways, as Valles-Colomer 2019 did with depression and quality of life.
+- **Not in the pipeline:** the modules are calculated in R, from the KO table of the function step. The program is Omixer-RPM (https://github.com/raeslab/omixer-rpm; no version number is shown for the program, not verified) with the gut-brain module definitions from https://github.com/raeslab/GBMs.
+- **Role:** turning a table of KEGG orthologs (KOs, gene families with a known function in the Kyoto Encyclopedia of Genes and Genomes) into module abundances: gut-brain modules (GBMs, Valles-Colomer 2019) and gut metabolic modules (GMMs, Vieira-Silva 2016). The KO table comes from the function step, because HUMAnN has no documented support for long reads. This is the layer that could connect the gut microbiome to neuroactive pathways, as Valles-Colomer 2019 did with depression and quality of life.
 
 ## Project practices
 

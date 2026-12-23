@@ -25,28 +25,30 @@ The pipeline answers one question for each stool sample: how many sequencing rea
 
 ### In scope
 
-The pipeline is written in Nextflow (a workflow manager that splits each step into tasks and runs every task inside a software container) and has five steps, selected with `--step` and run one at a time:
+The pipeline is written in Nextflow (a workflow manager that splits each step into tasks and runs every task inside a software container) and has eight steps, selected with `--step` and run one at a time:
 
 1. **databases** downloads, checks and records every reference the other steps need: the Kraken2 database (Kraken2 assigns each read to a taxon), the sylph database and its taxonomy (sylph is an independent second profiler), the host genome index, an optional Deacon index (Deacon is a second human-read filter) and the Dorado models (Dorado is ONT's basecaller).
 1. **basecalling** turns POD5 files (ONT's raw signal format) into reads on a GPU (graphics processing unit), calls modified bases and splits the reads by barcode.
 1. **preprocessing** reports reads per barcode, merges and deduplicates reads per sample, removes host (human or mouse) reads with Hostile (a host-read remover built on the minimap2 aligner), filters by length and quality, and records what each stage kept and removed.
 1. **profiling** classifies the clean reads with Kraken2, builds count and relative-abundance tables with taxpasta (which merges per-sample classifier reports into tables), runs sylph as an independent cross-check and assembles a MultiQC report (one HTML page gathering the quality metrics of every sample).
 1. **study** merges the tables of several runs into one set, keeping the run as a batch column, and, when the samplesheet has a `group` column, writes a design table and a check of whether group and run are confounded.
+1. **mags** rebuilds draft genomes from the clean reads of several runs (MAGs, metagenome-assembled genomes), estimates their quality, keeps one per species, names them in the GTDB taxonomy and counts their reads in each sample.
+1. **function** predicts the genes of the assembled contigs, names the family of each one (KEGG orthologs), and measures the families in every sample, in read counts and in copies per genome. Genes of interest are optional and get their own tables only when a list is given.
+1. **methylation** finds the DNA motifs methylated in each MAG and measures them in every sample, from the modified bases that basecalling wrote in the BAM files.
 
-Around the steps there are four Apptainer images (container files that package each tool at a fixed version: `dorado`, `preprocessing`, `profiling`, `multiqc`) with versions pinned in `containers/versions.txt`, parameter files for human stool, mouse stool and cell culture under `parameters/`, and three profiles: `local` for one workstation, `slurm` for a cluster managed by the Slurm job scheduler, where each task becomes a Slurm job, and `test` for stub runs (see [Section 6](#6-compute-resources) and the README's [Profiles](../README.md#profiles)).
+Around the steps there are ten Apptainer images (container files that package each tool at a fixed version: `dorado`, `preprocessing`, `profiling`, `multiqc`, `assembly`, `binning`, `mag_quality`, `gtdbtk`, `function`, `methylation`) with versions pinned in `containers/versions.txt`, parameter files for human stool, mouse stool and cell culture under `parameters/`, and three profiles: `local` for one workstation, `slurm` for a cluster managed by the Slurm job scheduler, where each task becomes a Slurm job, and `test` for stub runs (see [Section 6](#6-compute-resources) and the README's [Profiles](../README.md#profiles)).
 
 ### Out of scope
 
-- Assembly and metagenome-assembled genomes (MAGs, draft genomes rebuilt from the reads of one or more samples). See the [Roadmap](#10-roadmap).
-- Functional profiling (which genes and pathways are present, as opposed to which taxa).
+- Pathway and module tables (for example gut-brain modules). The function step stops at the table of KEGG orthologs (see [`downstream_analysis.md`](downstream_analysis.md#function-tables)).
 - Bracken re-estimation of abundances. Raw Kraken2 counts are the product; the reasons are in [4.4](#44-profiling).
-- Methylation analysis. Modified-base calls are made at basecalling and kept in the BAM files (compressed binary files that hold each read with its tags; see [3.2](#32-one-canonical-host-free-product)), but no methylation pileup, motif search or differential methylation runs.
+- Differential methylation. The methylation step stops at the counts of modified and unmodified readings per motif and sample (see [`downstream_analysis.md`](downstream_analysis.md#methylation-tables)).
 - Statistics. Low-abundance and prevalence filtering, diversity, differential abundance and batch handling happen in R, following the downstream analysis plan in [`downstream_analysis.md`](downstream_analysis.md). Fixes to the reference data that need judgment (the Blastocystis relabel and the Kraken2 to sylph species synonym table, see [4.1](#41-databases)) also live there.
 - Estimating residual human DNA after host removal. The default Kraken2 database has no human taxon, so it cannot measure it.
 - Starting from reads already basecalled by MinKNOW (ONT's sequencing software). The pipeline has no FASTQ (plain-text reads with a quality score per base) or BAM entry point, because the basecalling model and the modification calls are chosen inside it ([3.1](#31-start-from-pod5)).
 - Calibration against a mock community (a mix of known microbes in known proportions) and automated regression tests. [Section 9](#9-validation-status) describes the planned mock-community benchmark.
 
-Taken together, the pipeline counts reads: it stops at integer read counts per taxon and leaves every analytic decision that depends on those counts to R, where thresholds stay visible and easy to change.
+Taken together, the pipeline only processes the data: it stops at the tables of each step (taxa, genomes, gene families and methylated motifs per sample) and at the quality reports, no step runs a statistical test or compares groups, and every analytic decision that depends on the tables is left to R, where thresholds stay visible and easy to change.
 
 ## 2. Data characteristics
 
@@ -99,7 +101,7 @@ The code carries no comments, not even one-line pointers. The reason behind each
 
 ### 3.8 Stubs for testing
 
-Every process that calls an external tool has a `stub:` block that creates empty or minimal outputs with the right names. The three processes that only run awk, sort and join (`BARCODE_REPORT`, `CROSS_SAMPLE_DUPLICATES` and `READ_ACCOUNTING`) have none, so the stub run executes their real code on the stub outputs. With `-profile test -stub-run`, the five steps run end to end on placeholder files in seconds, without containers, GPUs or data, which checks the wiring (channels, file names, joins) on any laptop; the commands are in [`tests/README.md`](../tests/README.md). A stub run says nothing about results; [Section 9](#9-validation-status) states what has and has not been tested.
+Every process that calls an external tool has a `stub:` block that creates empty or minimal outputs with the right names. The four processes that only run awk, sort and join (`BARCODE_REPORT`, `CROSS_SAMPLE_DUPLICATES`, `READ_ACCOUNTING` and `COMMON_THRESHOLDS`) and the three that run a Python script (`MAG_TABLES`, `FUNCTION_TABLES` and `METHYLATION_TABLES`) have none, so the stub run executes their real code on the stub outputs. With `-profile test -stub-run`, the eight steps run end to end on placeholder files in seconds, without containers, GPUs or data, which checks the wiring (channels, file names, joins) on any laptop; the commands are in [`tests/README.md`](../tests/README.md). A stub run says nothing about results; [Section 9](#9-validation-status) states what has and has not been tested.
 
 ## 4. Steps
 
@@ -110,6 +112,7 @@ Every process that calls an external tool has a `stub:` block that creates empty
 | preprocessing | CPU | `basecalling/bam/`, `basecalling/summaries/`, samplesheet | `<results_root>/<run_id>/preprocessing/` | preprocessing |
 | profiling | CPU | `preprocessing/reports/read_accounting.tsv` (the sample manifest), `preprocessing/fastq_clean/`, metrics and reports | `<results_root>/<run_id>/profiling/` | profiling, preprocessing (read accounting), multiqc |
 | study | CPU | profiling and preprocessing outputs of every run in `--study_runs`, filtered by each run's sample manifest, the Kraken2 taxonomy under `<databases_root>` and, optionally, the samplesheet | `<results_root>/study_<project_name>/` | profiling, preprocessing |
+| mags | CPU | `preprocessing/reports/read_accounting.tsv` and `preprocessing/fastq_clean/` of every run in `--study_runs`, the CheckM2 and GTDB-Tk references | `<results_root>/study_<project_name>/mags/` | assembly, binning, mag_quality, gtdbtk |
 
 ```mermaid
 flowchart LR
@@ -117,13 +120,15 @@ flowchart LR
     B --> D[preprocessing<br/>merge, deduplicate,<br/>remove host, filter]
     D --> F[profiling<br/>Kraken2, taxpasta,<br/>sylph, MultiQC]
     F --> S[study<br/>merge runs]
+    D --> M[mags<br/>assemble, bin,<br/>count genomes]
     DB[databases] -.-> B
     DB -.-> D
     DB -.-> F
     DB -.-> S
+    DB -.-> M
 ```
 
-The diagram shows the POD5 files of one run going through basecalling, preprocessing and profiling, with the study step merging several runs at the end; the databases step supplies models and references to the three middle steps, and the Kraken2 taxonomy to the study step. Run reports (trace, timeline and execution report) go to `<results_root>/pipeline_info/` for every step. `nextflow.config` builds these paths after the profiles, so a `results_root` set by a profile reaches them too; with `-profile test`, for instance, they go to `tests/results/pipeline_info/`.
+The diagram shows the POD5 files of one run going through basecalling, preprocessing and profiling, with the study step merging several runs at the end, while the mags step starts from the clean reads of preprocessing and does not need the profiles, and the function and methylation steps start from the contigs and genomes of the mags step; the databases step supplies models and references to the three middle steps, and the Kraken2 taxonomy to the study step. Run reports (trace, timeline and execution report) go to `<results_root>/pipeline_info/` for every step. `nextflow.config` builds these paths after the profiles, so a `results_root` set by a profile reaches them too; with `-profile test`, for instance, they go to `tests/results/pipeline_info/`.
 
 ### 4.1 databases
 
@@ -382,6 +387,62 @@ The known weakness of k-mer classifiers is precision, since before any filtering
 
 **Alternatives considered:** Merging only in R is possible from the per-run outputs, and the [downstream plan](downstream_analysis.md) may still do it; the step exists so that the merged tables have one canonical recipe. taxprofiler's run merging concatenates the runs of a sample after preprocessing; we merge within a run during preprocessing instead and forbid a sample from spanning runs, which keeps run and sample nested.
 
+### 4.6 mags
+
+**Summary:** For the runs listed in `--study_runs`, the step assembles the clean reads of each sample and of all samples together, groups the contigs into genomes with the coverage of every sample, estimates completeness and contamination, keeps the best genome of each species, classifies it and counts its reads in each sample. The samples come from the manifest of each run, as in the study step, and the group of the samples is never used. The files are described in [`outputs.md`](outputs.md#mag-outputs) and the reasons behind each module in [`pipeline_notes.md`](pipeline_notes.md#step-6-mags).
+
+*Role next to the read counts:* A read count per species needs a reference genome in the database, while a MAG comes from the samples themselves, so it can show a species or a gene content that the database does not have. On the other hand, a genome is rebuilt only when it was sequenced several times over, so rare species never become MAGs. Hence the MAG tables complement the Kraken2 tables, which remain the primary view of the community.
+
+**Depth decides what is recovered:** The expected coverage of a genome is the bases of the sample times its relative abundance, divided by the genome size. A sample with 1 Gb of clean reads gives about 2.5x to a 4 Mb genome at 1% of the DNA, and 25x at 10%. In the nanoMDBG paper (Benoit 2026), 85% of the species above 10x became MAGs, so at 1 Gb per sample only species around 4% or more are likely to be recovered from one sample alone. Pooling the samples raises the depth of the species they share.
+
+**Choice of assembler:** On 1.4 Gb of a public human stool, metaMDBG recovered at least 80% of the length of 6 of the 82 near-complete genomes known for that stool, and myloasm 0.7.1 of 12, with 3.9 times the memory. The difference came from contigs covered by one or two reads, whose genes are broken by uncorrected errors, so we kept metaMDBG. The table is in [`pipeline_notes.md`](pipeline_notes.md#assembly).
+
+**Tools and versions:** metaMDBG 1.4, minimap2 2.31, samtools 1.24, seqkit 2.14.0 and CoverM 0.8.0 (assembly image); SemiBin2 2.6.2 (binning image); CheckM2 1.1.0, galah 0.8.0, barrnap 1.10.6 and tRNAscan-SE 2.0.13 (mag_quality image); GTDB-Tk 2.9.0 (gtdbtk image).
+
+**Key parameters and defaults:** the full table is in [`parameters.md`](parameters.md#mags). The ones that change the result the most are `enable_coassembly` (`true`), `mag_min_completeness` (50), `mag_max_contamination` (10), `mag_ani` (95) and `mag_min_read_identity` (90).
+
+**Alternatives considered:**
+
+- *nf-core/mag 5.5.0* covers assembly, binning, quality and taxonomy for long reads, starting from FASTQ files, so it can run on our `fastq_clean/` folders. We wrote a step instead because it uses the sample manifest, the taxonomy release and the folder layout of the other steps, and because it gives the counts of each genome per sample in the same shape as the taxonomic tables.
+- *metaFlye* is the assembler most used for Nanopore metagenomes. The nanoMDBG paper reports more near-complete genomes for metaMDBG on human gut (80 against 59) with less memory (about 20 GB against 115 GB for 50 Gb of reads).
+- *Several binners with a refinement tool (such as DAS Tool)* can recover a few more genomes than a single binner. We kept SemiBin2 alone, one of the best three for long reads with several samples in Han (2025), since each extra binner adds an image and a decision to report.
+- *skani or sylph instead of GTDB-Tk* would need less disk and memory, but they only recognize species that already have a genome in the database, while GTDB-Tk also places the others at the genus or family they belong to.
+
+**Limits:** A MAG joins the strains of a species into one sequence, and with the co-assembly the strains may come from different people, so the step does not support conclusions about strains. A gene missing from a MAG at 60% completeness may simply not have been sequenced, so absences are only informative in near-complete genomes. DNA extraction and the lysis of thick-walled bacteria shape which genomes appear, as they shape the read counts.
+
+### 4.7 function
+
+**Summary:** The step predicts the genes of the contigs assembled by the mags step, gives each one a KEGG ortholog (KO) when its protein fits the profile of a known family, and measures every gene in every sample from its clean reads. The result is a table of functions per sample, in read counts and in copies per genome, with separate tables for the genes of interest given by the user. The files are described in [`outputs.md`](outputs.md#function-outputs) and the reasons behind each module in [`pipeline_notes.md`](pipeline_notes.md#step-7-function).
+
+*Capacity and not activity:* The tables come from DNA, so they say which functions the community carries, while the functions in use would need RNA (metatranscriptomics) or the measurement of the products (metabolomics).
+
+**Tools and versions:** pyrodigal 3.7.1, MMseqs2 18, KofamScan 1.3.0, DIAMOND 2.2.8, bedtools 2.31.1 and samtools 1.24 (function image), minimap2 2.31 (assembly image).
+
+**Key parameters and defaults:** the full table is in [`parameters.md`](parameters.md#function). `gene_min_read_identity` (90) decides which reads count, and `target_min_identity` (50) and `target_min_coverage` (80) decide what is accepted as a gene of interest.
+
+**Alternatives considered:**
+
+- *HUMAnN* is the usual program for this, but it has no documented support for long reads.
+- *DIAMOND on the reads* with its frameshift mode (`-F 15`) would also find genes too shallow to be assembled, at the price of a longer search and more false matches.
+- *eggNOG-mapper 2.1.15* brings other vocabularies besides KOs and needs a larger database. KOs were enough, because gut-brain modules and gut metabolic modules are defined with them.
+- *Percentages or RPKM* instead of copies per genome depend on the mean genome size of each community, which can differ between groups.
+
+**Limits:** Only the genes that were assembled are measured, so a rare gene can be missing from the table and present in the sample. A KO names a family, and members of the same family can act on different substrates.
+
+### 4.8 methylation
+
+**Summary:** The step uses the modified bases called by Dorado to find the DNA motifs methylated in each MAG and to measure each motif in each sample. The files are described in [`outputs.md`](outputs.md#methylation-outputs) and the reasons behind each module in [`pipeline_notes.md`](pipeline_notes.md#step-8-methylation).
+
+*Dependence on the MAGs:* Methylation is a property of a genome, not of a community, so an average over all the reads of a sample would only follow which species are abundant. The percentages are therefore given per motif and per MAG.
+
+**Tools and versions:** modkit 0.6.4, minimap2 2.31, samtools 1.24 and bedtools 2.31.1 (methylation image).
+
+**Key parameters and defaults:** the full table is in [`parameters.md`](parameters.md#methylation). `methylation_filter_percentile` (10) decides which calls are trusted, and `motif_min_coverage` (5), `motif_min_sites` (300) and `motif_min_fraction` (0.85) decide what is reported as a motif. The exhaustive phase of the search is optional (`motif_exhaustive_search`), because of its time.
+
+**Alternatives considered:** *Nanomotif* was made for metagenomes and also uses the motifs to correct the bins and to link plasmids to their hosts, but its documentation asks for untrimmed reads, while our basecalling trims them. It stays on the [Roadmap](#10-roadmap).
+
+**Limits:** The accuracy of the calls depends on the modification models, and no sample without methylation (such as amplified DNA) is used here to measure their errors, so weak signals should not be interpreted. Motifs are found only in MAGs with enough coverage and enough places.
+
 ## 5. Evaluation of existing pipelines
 
 Before writing our own pipeline, we checked five candidates against three needs: start from POD5 with modification models, deduplicate by read ID, and produce integer count tables at species and family level within the memory of a workstation or a single cluster node.
@@ -426,9 +487,10 @@ The label sizes decide how many tasks run at once: the local executor starts a t
 
 | Label | CPUs | Memory | Concurrency limit | Processes | Measured or reported peak of the main tool |
 |---|---|---|---|---|---|
-| `cpu_low` | 2 | 4 GB | free CPUs and memory, `queueSize` | barcode report, cross-sample check, read statistics, read accounting, taxpasta, sylph-tax, MultiQC, single-file and model downloads, database manifest | small |
-| `cpu_mid` | 8 | 16 GB | free CPUs and memory, `queueSize` | demux, merge and deduplication, length and quality filter, NanoPlot, sylph profile, Kraken2 tarball download | sylph about 5 GB |
-| `cpu_high` | 16 | 32 GB | free CPUs and memory, `queueSize` | host depletion, host index build | Hostile with minimap2 13 to 14 GB for long reads (Hostile paper); Deacon about 5 GB |
+| `cpu_low` | 2 | 4 GB | free CPUs and memory, `queueSize` | barcode report, cross-sample check, read statistics, read accounting, taxpasta, sylph-tax, MultiQC, single-file and model downloads, database manifest, contig catalogue, CoverM, MAG tables | small |
+| `cpu_mid` | 8 | 16 GB | free CPUs and memory, `queueSize` | demux, merge and deduplication, length and quality filter, NanoPlot, sylph profile, Kraken2, CheckM2 and GTDB-Tk archive downloads, read mapping to contigs and MAGs, dereplication, RNA genes | sylph about 5 GB |
+| `cpu_high` | 16 | 32 GB | free CPUs and memory, `queueSize` | host depletion, host index build, assembly, binning, CheckM2 | Hostile with minimap2 13 to 14 GB for long reads (Hostile paper); Deacon about 5 GB; metaMDBG 17 GB for 50 Gb of reads (nanoMDBG paper); SemiBin2 about 7.4 GB in the training with 18 samples (calculated), against about 25 GB without the change made in our image ([notes](pipeline_notes.md#binning)) |
+| `gtdbtk` | 8 | `--gtdbtk_memory` (32 GB) | `maxForks 1` | GTDB-Tk | about 15 GB for the comparison of 50 MAGs with the GTDB genomes (GTDB-Tk documentation), which is the size of each batch; the placement stays within the memory it is given |
 | `kraken2` | 8 | `--kraken2_memory` (32 GB) | `maxForks 1` | Kraken2 | the database is held in memory: 22.0 GB for UHGG v3.0 (less with memory mapping, [6.6](#66-kraken2-memory-and-memory-mapping)) |
 | `gpu` | 8 | 32 GB | `maxForks 1` | Dorado basecaller | 24.6 GB of GPU memory with HAC v6.1.0 and both modification models on one RTX 5090 (measured, [6.5](#65-gpu-one-task-at-a-time)); host memory not measured |
 
@@ -460,6 +522,10 @@ apptainer build --build-arg-file containers/versions.txt --warn-unused-build-arg
 | `preprocessing.sif` | `mambaorg/micromamba:2.9.0-debian12-slim`, by digest | samtools 1.24, minimap2 2.31, Hostile 2.0.2, Deacon 0.18.0, seqkit 2.14.0, NanoPlot 1.48.0, wget 1.25.0, procps-ng 4.0.6 |
 | `profiling.sif` | `mambaorg/micromamba:2.9.0-debian12-slim`, by digest | Kraken2 2.17.2, taxpasta 0.7.0, sylph 1.0.0, sylph-tax 1.9.2, Python 3.12, pandas 2.2.3, procps-ng 4.0.6 |
 | `multiqc.sif` | `mambaorg/micromamba:2.9.0-debian12-slim`, by digest | MultiQC 1.35, procps-ng 4.0.6 |
+| `assembly.sif` | the same micromamba base | metaMDBG 1.4, minimap2 2.31, samtools 1.24, seqkit 2.14.0, CoverM 0.8.0, procps-ng 4.0.6 |
+| `binning.sif` | the same micromamba base | SemiBin2 2.6.2 with two lines changed to lower its memory ([notes](pipeline_notes.md#binning)), procps-ng 4.0.6 |
+| `mag_quality.sif` | the same micromamba base | CheckM2 1.1.0, galah 0.8.0, barrnap 1.10.6, tRNAscan-SE 2.0.13, procps-ng 4.0.6 |
+| `gtdbtk.sif` | the same micromamba base | GTDB-Tk 2.9.0, procps-ng 4.0.6 |
 
 The images are split because MultiQC 1.35 and NanoPlot 1.48.0 cannot share an environment (the python-kaleido conflict in [4.4](#44-profiling)), and because Dorado's license (the Oxford Nanopore Technologies PLC Public License 1.0, research purposes only) forbids a larger work that combines Dorado with GPL-licensed software, so Dorado lives alone. The micromamba base is the Debian 12 variant (`2.9.0-debian12-slim`) because the `latest` and `2.9.0` tags now point to Debian 13, and each micromamba definition file sets `PATH` to `/opt/conda/bin` in `%environment`, because `apptainer exec` (what Nextflow uses) skips the image entrypoint that would otherwise activate the environment (the Debian-based `dorado.def` links Dorado into `/usr/local/bin` instead). Every image also carries `ps` (procps-ng in the micromamba images, Debian's procps in the dorado image), because Nextflow's task-metrics wrapper, which feeds the trace, timeline and report, calls `ps` inside every task container and fails the task with exit status 1 when it is missing. Every image checks its tools in `%test` at build time: `--version` for most, `seqkit version` and `sylph-tax --help` where that is the available check, `python -c "import pandas"` in the profiling image and `ps --version` in all four.
 
@@ -505,8 +571,8 @@ Limits: host depletion is not perfect, and in the Hostile paper 0.038% of human 
 
 Checks done:
 
-- **Static analysis:** `nextflow lint` runs clean on the code (`main.nf`, `nextflow.config`, the three profile configs, the 13 modules and the 5 sub-workflows) with Nextflow 26.10.7 and 26.10.8. A clean lint does not guarantee a clean run: release 0.1.0 passed lint but, on Nextflow 26.10.7, whose default is the strict syntax parser, every step stopped at `No such variable: name` in `databases.nf`, because four `publishDir` paths read process inputs; those paths are now closures (see `docs/pipeline_notes.md`, conventions shared by all modules, and the [CHANGELOG](../CHANGELOG.md)).
-- **Wiring:** The stub run (`-profile test -stub-run`) passes for all five steps on Nextflow 26.10.7 and 26.10.8, under both the strict and the older syntax parser, on the fixtures in `tests/data/` (a two-sample samplesheet, placeholder POD5 folders and placeholder databases), with the databases step pointed at `tests/results/databases` as described in [`tests/README.md`](../tests/README.md). The databases step was stubbed with all four groups plus the Deacon `panhuman-1` index, and the basecalling stub writes an extra barcode (`barcode05`) that is not in the samplesheet, which checks that the keyed join in preprocessing drops BAMs of barcodes absent from the samplesheet instead of failing. Because `BARCODE_REPORT`, `CROSS_SAMPLE_DUPLICATES` and `READ_ACCOUNTING` have no stub, the stub run executes their real code, so the `unexpected` status of `barcode05` is computed there as well. The `READ_STATS` stub writes one read per sample, so the sample manifest marks the test samples as profiled and the profiling and study stubs go through it. Stub runs write their run reports to `tests/results/pipeline_info/`, and `.gitignore` ignores everything under `tests/data/databases` except the seven placeholder files, so a stub databases run that forgets `--databases_root` cannot add files to the repository.
+- **Static analysis:** `nextflow lint` runs clean on the code (`main.nf`, `nextflow.config`, the three profile configs, the 26 modules and the 8 sub-workflows) with Nextflow 26.10.7 (the first five steps also with 26.10.8). A clean lint does not guarantee a clean run: release 0.1.0 passed lint but, on Nextflow 26.10.7, whose default is the strict syntax parser, every step stopped at `No such variable: name` in `databases.nf`, because four `publishDir` paths read process inputs; those paths are now closures (see `docs/pipeline_notes.md`, conventions shared by all modules, and the [CHANGELOG](../CHANGELOG.md)).
+- **Wiring:** The stub run (`-profile test -stub-run`) passes for the eight steps on Nextflow 26.10.7 (the first five also on 26.10.8), under both the strict and the older syntax parser, on the fixtures in `tests/data/` (a two-sample samplesheet, placeholder POD5 folders and placeholder databases), with the databases step pointed at `tests/results/databases` as described in [`tests/README.md`](../tests/README.md). The databases step was stubbed with all seven groups, and with the Deacon `panhuman-1` index, and the basecalling stub writes an extra barcode (`barcode05`) that is not in the samplesheet, which checks that the keyed join in preprocessing drops BAMs of barcodes absent from the samplesheet instead of failing. Because `BARCODE_REPORT`, `CROSS_SAMPLE_DUPLICATES`, `READ_ACCOUNTING`, `MAG_TABLES`, `FUNCTION_TABLES`, `COMMON_THRESHOLDS` and `METHYLATION_TABLES` have no stub, the stub run executes their real code, so the `unexpected` status of `barcode05` is computed there as well. The `READ_STATS` stub writes one read per sample, so the sample manifest marks the test samples as profiled and the profiling and study stubs go through it. Stub runs write their run reports to `tests/results/pipeline_info/`, and `.gitignore` ignores everything under `tests/data/databases` except the eleven placeholder files, so a stub databases run that forgets `--databases_root` cannot add files to the repository.
 - **Edge scenarios:** Tested by hand: a second databases run skips the files already present; an unknown `--databases` group stops the run; a samplesheet barcode without a BAM gives a warning, and a samplesheet with no matching barcode stops preprocessing; a samplesheet with a byte order mark (an invisible character some editors write at the start of a file) and Windows (CRLF) line breaks is parsed correctly; a stale clean FASTQ of a sample not in the manifest is ignored by profiling with a warning; and an invalid barcode format stops the run.
 - **Text-processing logic:** The awk, sort and join code inside the modules was unit-tested with both gawk and mawk on synthetic inputs: the barcode report (including summaries with columns in a different order and kit-prefixed barcode names such as `SQK-RBK114-24_barcode10`), deduplication, the cross-sample duplicate check, the parsing of seqkit statistics, the read accounting pivot, the Kraken2 metrics, the relative-abundance tables, the parsing of Hostile's JSON and the barcode labels in demux.
 - **Real data, basecalling and demultiplexing:** One batch of 100 POD5 files (5.85 GB) from an R10.4.1 rapid barcoding run went through the basecalling step with HAC v6.1.0 and both modification models on one NVIDIA RTX 5090, giving the speed and GPU memory reported in [6.5](#65-gpu-one-task-at-a-time). The batch spanned two MinKNOW runs, and the run showed that DEMUX dropped the `@RG` line of the second one, because `samtools cat` keeps only the header of the first file of each barcode, so the reads of that run pointed to a read group that their barcode BAM did not declare. DEMUX now builds each barcode's header from the `@RG` lines of all its files ([4.2](#42-basecalling)). The run also showed the read-group IDs that Dorado 2.2.0 writes (`<MinKNOW run ID>_<model>_<barcode>`), which no step parses.
@@ -526,8 +592,7 @@ These items are candidates for later versions, roughly in order of how directly 
 - **Mock community calibration of the Kraken2 confidence:** When a mock community is sequenced with the same kit and model, scan `--confidence` over 0, 0.05, 0.1 and 0.2 and `--minimum-hit-groups` over 2 and 3, choose by F1 and by Aitchison distance (a distance between compositions, here between the expected and observed profiles), and freeze the values for every flow cell of the study. For D6331, the truth set would exclude the two fungi (absent from the prokaryote-only UHGG database) and the tiers below the abundance filter, and would use GTDB r232 names (its E. coli strains appear as ECMA0423 sp047199055 in UHGG v3.0).
 - **Bracken long-read sensitivity:** Build a long-read k-mer distribution from the UHGG `database.kraken` (with Bracken's `kmer2read_distr` at k = 35 and a read length around 1,000 bp, and perhaps around the read N50 of the data), run Bracken 3.1p1 at species and family, and report its estimates next to the raw Kraken2 counts, never in their place. No published guidance validates Bracken at kilobase read lengths, so this stays a sensitivity analysis.
 - **Melon:** Melon 0.3.0 with its GTDB R232 database (7.85 GB) as a third, marker-gene-based check, reporting genome copies per species, which are closer to cell proportions than read counts.
-- **Assembly and MAG layer:** metaMDBG 1.4 in nanoMDBG mode (`--in-ont`) per sample; on 50 Gb of ONT gut data it needed about 5 hours and 17 GB, against about 8 hours and 115 GB for metaFlye (Benoit 2026). Then SemiBin2 multi-sample binning (`--sequencing-type long_read`) within each flow cell, which is what Han (2025) benchmarked, CheckM2 1.1.0 for completeness (with DIAMOND pinned to 2.1.11), and taxonomy with skani or sylph against GTDB instead of GTDB-Tk, which needs about 140 GB of memory. R10.4 reads give near-finished MAGs without short-read polishing (Sereika 2022). The simpler route is nf-core/mag 5.5.0 run on the host-free FASTQ. The preserved MM and ML tags could also feed methylation-aware bin refinement with Nanomotif (still a preprint), with one caveat: its documentation asks for untrimmed reads, while the pipeline trims adapters, primers and barcodes at basecalling (`--trim all`), so whether the clean BAM works for Nanomotif is untested.
-- **Functional profiling with gut-brain modules:** HUMAnN has no documented long-read support. The routes for ONT are gene calls on assemblies annotated with KofamScan or eggNOG-mapper 2.1.15, or frameshift-aware DIAMOND searches on reads (`-F 15`), producing a table of KEGG orthologs (gene functions in the Kyoto Encyclopedia of Genes and Genomes) that Omixer-RPM turns into gut-brain modules (GBMs, Valles-Colomer 2019) and gut metabolic modules (GMMs). The GBMs describe microbial pathways that produce or degrade neuroactive compounds, which matters to studies of the gut-brain axis, and that is why this layer is listed even though its preferred route depends on assembly.
+- **Methylation-aware binning:** The clean BAM keeps the `MM` and `ML` tags, which could feed a refinement of the bins with Nanomotif (still a preprint), with one caveat: its documentation asks for untrimmed reads, while the pipeline trims adapters, primers and barcodes at basecalling (`--trim all`), so whether the clean BAM works for Nanomotif is untested.
 - **nf-test regression tests:** Snapshot tests that compare the count tables produced from a small fixed input with stored expected tables, so that a tool update that changes results fails a test instead of passing silently. The expected snapshots are generated files that must be committed, an explicit exception to the rule against committing generated files. Continuous integration (CI) runners on GitHub have no GPU, so these tests would start after basecalling, from a tiny BAM fixture.
 - **Nextflow 26.10 accelerator directive:** Since Nextflow 26.10 (26.10.0 released on 2026-10-12), the local executor hands out GPUs to tasks that declare `accelerator`, setting `CUDA_VISIBLE_DEVICES` per task. The manifest now requires 26.10.7, so the directive is available, and moving to it would let a workstation with several GPUs run one basecalling batch on each instead of one batch on all of them. It needs checking that `CUDA_VISIBLE_DEVICES` reaches the Apptainer container, and it changes nothing on a single-GPU workstation.
 

@@ -1,0 +1,41 @@
+Bootstrap: docker
+From: mambaorg/micromamba@{{ MICROMAMBA_DIGEST }}
+
+%post
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    micromamba install -y -n base -c conda-forge -c bioconda --strict-channel-priority \
+        checkm2={{ CHECKM2_VERSION }} \
+        galah={{ GALAH_VERSION }} \
+        barrnap={{ BARRNAP_VERSION }} \
+        trnascan-se={{ TRNASCAN_SE_VERSION }} \
+        procps-ng={{ PROCPS_NG_VERSION }}
+    micromamba clean --all --yes
+    micromamba env export -n base --explicit > /opt/conda/environment.lock
+
+%environment
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    export PATH="/opt/conda/bin:$PATH"
+    export LANG="C.UTF-8"
+    export LC_ALL="C.UTF-8"
+
+%test
+    checkm2 --version
+    galah --version
+    skani --version
+    barrnap --version
+    tRNAscan-SE -h
+    ps --version
+
+%labels
+    author Joao Henrique Chrusciel
+    version {{ IMAGES_VERSION }}
+    base mambaorg/micromamba:{{ MICROMAMBA_TAG }}@{{ MICROMAMBA_DIGEST }}
+
+%help
+    Genome quality, dereplication and RNA genes for nanopore-microbiome.
+
+    checkm2=={{ CHECKM2_VERSION }}
+    galah=={{ GALAH_VERSION }}
+    barrnap=={{ BARRNAP_VERSION }}
+    trnascan-se=={{ TRNASCAN_SE_VERSION }}
+    procps-ng=={{ PROCPS_NG_VERSION }}

@@ -1,0 +1,33 @@
+Bootstrap: docker
+From: mambaorg/micromamba@{{ MICROMAMBA_DIGEST }}
+
+%post
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    micromamba install -y -n base -c conda-forge -c bioconda --strict-channel-priority \
+        gtdbtk={{ GTDBTK_VERSION }} \
+        procps-ng={{ PROCPS_NG_VERSION }}
+    micromamba clean --all --yes
+    micromamba env export -n base --explicit > /opt/conda/environment.lock
+
+%environment
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    export PATH="/opt/conda/bin:$PATH"
+    export LANG="C.UTF-8"
+    export LC_ALL="C.UTF-8"
+
+%test
+    gtdbtk --help
+    gplace --version
+    skani --version
+    ps --version
+
+%labels
+    author Joao Henrique Chrusciel
+    version {{ IMAGES_VERSION }}
+    base mambaorg/micromamba:{{ MICROMAMBA_TAG }}@{{ MICROMAMBA_DIGEST }}
+
+%help
+    Genome taxonomy for nanopore-microbiome.
+
+    gtdbtk=={{ GTDBTK_VERSION }}
+    procps-ng=={{ PROCPS_NG_VERSION }}

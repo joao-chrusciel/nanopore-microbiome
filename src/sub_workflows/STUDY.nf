@@ -14,7 +14,7 @@ workflow STUDY {
         TAXPASTA_TABLES(kreports.collect(), kraken2_taxonomy, "${out_dir}/tables")
         READ_ACCOUNTING(metrics.collect(), "${out_dir}/reports")
 
-        if (params.enable_sylph) {
+        if (params.enable_sylph.toString().toBoolean()) {
             SYLPH_MERGE(sylph_mpa.collect(), "${out_dir}/tables")
         }
 

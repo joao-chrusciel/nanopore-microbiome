@@ -29,7 +29,7 @@ workflow PREPROCESSING {
         barcode_to_sample = samples
             .map { row -> tuple(row.barcode, row.sample_id) }
 
-        if (params.keep_unclassified) {
+        if (params.keep_unclassified.toString().toBoolean()) {
             barcode_to_sample = barcode_to_sample.mix(channel.of(tuple('unclassified', "${params.run_id}_unclassified")))
         }
 
@@ -51,7 +51,7 @@ workflow PREPROCESSING {
 
         READ_STATS_CLEAN(clean_bams, '4_clean')
 
-        if (params.enable_nanoplot) {
+        if (params.enable_nanoplot.toString().toBoolean()) {
             NANOPLOT(
                 FILTER_READS.out.bam
                     .filter { _sample_id, _bam, n_clean -> n_clean.toInteger() > 0 }

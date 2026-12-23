@@ -87,6 +87,9 @@ The catalog (`references/database_catalog.tsv`) lists every reference the databa
 | host | `bovine-ars-ucd2.0` | cattle genome, for DNA carried in by fetal bovine serum | GCF_002263795.3 ARS-UCD2.0; 2,770,669,782 bp | compressed size not recorded, plus `.mmi` | not measured | Yes, md5 | NCBI Genomes FTP |
 | deacon | `panhuman-1` | Deacon minimizer index of the human pangenome (Human Pangenome Reference Consortium year 1, CHM13v2.0 and GRCh38.p14, minus FDA-ARGOS bacteria and RefSeq viruses) | index format v3, 2025-10-07 (Zenodo 17288185) | 3,279,263,603 B | about 5 GB | None on the object storage or in the Deacon README (Zenodo record not checked) | Hostile object storage (also on Zenodo) |
 | deacon | `panmouse-1` | Deacon minimizer index of GRCm39 plus the PRJEB47108 mouse strains, minus bacteria and viruses | index format v3, 2025-11-24 (Zenodo 17699167) | 4,408,334,931 B | not documented | None on the object storage or in the Deacon README (Zenodo record not checked) | Hostile object storage (also on Zenodo) |
+| checkm2 | `checkm2_v3` | CheckM2 reference proteins annotated with KEGG orthologs, as a DIAMOND database | database version 3 (Zenodo 14897628), the one CheckM2 1.1.0 requires | see the manifest | see [`parameters.md`](parameters.md#mags) (`checkm2_low_memory`) | Yes, sha256 of the extracted file (from the CheckM2 code) | Zenodo |
+| gtdbtk | `gtdbtk_r232` | GTDB-Tk reference package: marker genes, alignments, placement trees and genome sketches | GTDB r232, the release of the Kraken2 and sylph defaults; needs GTDB-Tk 2.9.0 | 60,806,405,195 B archive, about 100 GB extracted, both present during the extraction | about 15 GB for the comparison with the GTDB genomes (in batches of 50 MAGs), plus the placement of the genomes without a close species, limited by `gtdbtk_memory` | Yes, md5 of the archive | GTDB data server |
+| kofam, kofam_list | `kofam_2026-10-01` | KOfam: one protein profile per KEGG ortholog, and the list of KOs with the score threshold of each profile | archive of 2026-10-01, the dated folder of GenomeNet, so the same release can be downloaded again | about 1.5 GB and 896 KB compressed | not measured | None published; the manifest records one combined SHA-256 for the profiles, which are thousands of files, and one for the list | GenomeNet |
 
 Notes on the table:
 
@@ -142,7 +145,13 @@ The MGnify FTP server was slow during our checks (a 34.5 MB file took several mi
 
 ### Groups and names
 
-`--databases` says which kinds of reference to fetch, and each kind then looks up one name in the catalog. The default is `dorado_models,kraken2,sylph,host`.
+`--databases` says which kinds of reference to fetch, and each kind then looks up one name in the catalog. The default is `dorado_models,kraken2,sylph,host`, and the two groups of the mags step, `checkm2` and `gtdbtk`, are downloaded only when they are named, since the second one alone takes about 100 GB of disk. The group of the function step, `kofam`, is also left out of the default:
+
+```sh
+nextflow run src/main.nf -profile local --step databases \
+    --databases checkm2,gtdbtk,kofam \
+    --databases_root <shared_dir>/databases
+```
 
 | Group in `--databases` | Parameter(s) that give the name | Catalog kind(s) searched | Files downloaded |
 |---|---|---|---|
@@ -150,10 +159,13 @@ The MGnify FTP server was slow during our checks (a 34.5 MB file took several mi
 | `kraken2` | `kraken2_db_name` | `kraken2` or `kraken2_tar` | every row with that name |
 | `sylph` | `sylph_db_name` and `sylph_taxonomy` | `sylph` and `sylph_taxonomy` | the sylph database and the sylph-tax metadata file |
 | `host` | `host_name`, and `host_deacon_name` when it is set | `host`, and `deacon` | the host FASTA (then indexed) and, optionally, the Deacon index |
+| `checkm2` | `checkm2_db_name` | `checkm2` | the CheckM2 archive, extracted (mags step only) |
+| `gtdbtk` | `gtdbtk_db_name` | `gtdbtk` | the GTDB-Tk reference package, extracted (mags step only) |
+| `kofam` | `kofam_db_name` | `kofam` and `kofam_list` | the KOfam profiles, extracted, and the list of KOs with their thresholds (function step only) |
 
 If a requested name has no row of the expected kind, the run stops before downloading anything, with the message `Database '<name>' (<kinds>) is not in <catalog>; add a row for it (see docs/databases.md)`.
 
-The group names are checked even earlier, before the catalog is read: a misspelled group (for example `kraken` instead of `kraken2`) or an empty `--databases` stops the run with the message `--databases must list one or more of dorado_models, kraken2, sylph, host, separated by commas; got '<value>'`.
+The group names are checked even earlier, before the catalog is read: a misspelled group (for example `kraken` instead of `kraken2`) or an empty `--databases` stops the run with the message `--databases must list one or more of dorado_models, kraken2, sylph, host, checkm2, gtdbtk, kofam, separated by commas; got '<value>'`.
 
 ### Files already in databases_root
 
@@ -164,6 +176,7 @@ Before downloading, the step looks under `databases_root` for every file it was 
 | a `kraken2`, `sylph`, `sylph_taxonomy` or `deacon` row | `<kind>/<name>/<file>` |
 | a `host` row | both `host/<name>.fa.gz` and `host/<name>.mmi`; if one of them is missing, the FASTA is downloaded and indexed again and both files are rewritten |
 | a `kraken2_tar` row | `hash.k2d`, `opts.k2d` and `taxo.k2d` in `kraken2/<name>/`; if one of them is missing, the archive is downloaded and extracted again |
+| a `checkm2` or `gtdbtk` row | `<kind>/<name>/<file>`, where `<file>` is one file that the archive must contain; if it is missing, the archive is downloaded and extracted again |
 | a Dorado model | the folder `dorado_models/<model>` |
 
 We rely on this check rather than on Nextflow's `-resume` option (which reuses the tasks that finished in an earlier launch), because `-resume` cannot reuse a finished download: its files were moved out of the work directory when the task ended (see [Publish layout](#publish-layout-under-databases_root)), so Nextflow no longer finds them there. The check only asks whether a file exists, not whether its content is right, so a file copied in by hand or damaged after the download would pass it. What verifies the bytes is the sha256 recorded in the manifest of the launch that downloaded the file (see [The manifest](#the-manifest)). Hence, after each launch we read the `Already in` lines of the log and check that the new `db_manifest_<timestamp>.tsv` lists the files we expected to download.
@@ -179,7 +192,7 @@ We rely on this check rather than on Nextflow's `-resume` option (which reuses t
 
 ### Checksums
 
-A checksum is a short fingerprint computed from every byte of a file: if a single byte changes, the fingerprint changes. When the provider publishes the fingerprint, we recompute it after the download and compare the two. Technically, the process runs `md5sum --check` or `sha256sum --check` against the `checksum` column, according to `checksum_type`. The decision is binary: an exact match passes, and any mismatch fails the task, after which Nextflow lets running tasks finish and stops the run (`errorStrategy = 'finish'`); what such a launch leaves behind is described under [The manifest](#the-manifest). With `checksum_type` set to `none` the check is skipped, which is the case for the MGnify Kraken2 files (MGnify publishes none) and the Deacon indexes (no checksum on the object storage or in the Deacon README; we have not checked the Zenodo records); an unknown type stops the task with an error. For `kraken2_tar` rows the check is always md5, applied to the archive.
+A checksum is a short fingerprint computed from every byte of a file: if a single byte changes, the fingerprint changes. When the provider publishes the fingerprint, we recompute it after the download and compare the two. Technically, the process runs `md5sum --check` or `sha256sum --check` against the `checksum` column, according to `checksum_type`. The decision is binary: an exact match passes, and any mismatch fails the task, after which Nextflow lets running tasks finish and stops the run (`errorStrategy = 'finish'`); what such a launch leaves behind is described under [The manifest](#the-manifest). With `checksum_type` set to `none` the check is skipped, which is the case for the MGnify Kraken2 files (MGnify publishes none) and the Deacon indexes (no checksum on the object storage or in the Deacon README; we have not checked the Zenodo records); an unknown type stops the task with an error. For `kraken2_tar` rows the check is always md5, applied to the archive. For `checkm2` and `gtdbtk` rows, `md5` and `sha256` also refer to the archive, while `sha256_of_file` is checked after the extraction, on the file named in the `file` column, which is how the CheckM2 database is verified: the hash comes from the table of accepted databases that CheckM2 1.1.0 carries in its own code.
 
 ### The manifest
 
@@ -235,6 +248,8 @@ The later steps build each database path from `databases_root` and the names, an
 | `kraken2_taxonomy` | `<kraken2_db>/taxonomy` when that folder exists, otherwise `<kraken2_db>` | profiling and study (taxpasta) |
 | `sylph_db` | `<databases_root>/sylph/<sylph_db_name>/<sylph_db_name>.syl2db` | profiling |
 | `sylph_taxonomy_dir` | `<databases_root>/sylph_taxonomy/<sylph_taxonomy>` | profiling |
+| `checkm2_db` | `<databases_root>/checkm2/<checkm2_db_name>` (the folder must hold exactly one `*.dmnd` file) | mags |
+| `gtdbtk_db` | `<databases_root>/gtdbtk/<gtdbtk_db_name>` | mags |
 
 ### Freezing a snapshot
 
@@ -347,7 +362,6 @@ Human lines (HEK293, HeLa) use `human-t2t-hla-argos985`, and murine lines use `m
 | Metabuli `gtdb232` and `gtdb226` | 744 GB and 378 GB | above the disk budget |
 | Centrifuger GTDB r232 index (Centrifuger is another per-read classifier) | about 230 GB | above RAM and disk |
 | UHGG v2.0.1 sylph database | not checked | not dereplicated, and flagged "do not use for profiling" by sylph's authors |
-| GTDB-Tk r232 reference package (GTDB-Tk is GTDB's toolkit for classifying genomes) | 60,806,405,195 B tarball, about 100 GB unpacked | needs about 140 GB RAM for bacteria (about 100 GB for archaea) |
 
 The full Kraken2 Standard and PlusPF builds are the obvious first candidates, and they fail on memory, since each needs more than 100 GB of RAM. Kraken2 loads the index into process memory by default; `--memory-mapping` (the `kraken2_memory_mapping` parameter) avoids a private copy per process, but the Kraken2 manual says efficient running still needs enough free memory to hold the hash table, so an index larger than the machine's RAM would probably spend most of its time reading from disk (our inference). The same limit rules out every current GTDB build of Kraken2: we found no maintained GTDB r226 or r232 Kraken2 database small enough to load on a workstation (the Langmead GTDB r226 index alone is about 691 GB), and UHGG v3.0 gives GTDB r232 names for the gut at 22 GB.
 

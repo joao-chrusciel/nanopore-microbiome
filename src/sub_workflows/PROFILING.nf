@@ -25,7 +25,7 @@ workflow PROFILING {
         TAXPASTA_TABLES(KRAKEN2.out.kreport.collect(), kraken2_taxonomy, "${out_dir}/tables")
 
         sylph_reports = channel.empty()
-        if (params.enable_sylph) {
+        if (params.enable_sylph.toString().toBoolean()) {
             SYLPH_PROFILE(fastq, sylph_db)
             SYLPH_TAX(SYLPH_PROFILE.out.profile, sylph_taxonomy_dir, sylph_taxonomy)
             SYLPH_MERGE(SYLPH_TAX.out.mpa.collect(), "${out_dir}/tables")

@@ -43,7 +43,7 @@ Keep one logical change per commit (an atomic commit), so a single commit can be
 - Nextflow DSL2, one process per tool step, grouped in `src/modules/` and wired in `src/sub_workflows/`.
 - No comments inside code. The reason behind a choice is written in [`docs/pipeline_notes.md`](docs/pipeline_notes.md), under the section named after the module, in the same commit that introduces the choice.
 - Every tool runs from an Apptainer image defined in `containers/`, with its version pinned in `containers/versions.txt`.
-- Every process has a `stub:` block (a placeholder command that writes empty or minimal output files), so the wiring can be tested without data (see [Testing](#testing)). The exceptions are `BARCODE_REPORT`, `CROSS_SAMPLE_DUPLICATES` and `READ_ACCOUNTING`, which need only shell tools (awk, `sort`, `join`, `grep`) and have no stub; in other words, the stub run executes their real code on the placeholder files, with the tools installed on the machine.
+- Every process has a `stub:` block (a placeholder command that writes empty or minimal output files), so the wiring can be tested without data (see [Testing](#testing)). The exceptions are `BARCODE_REPORT`, `CROSS_SAMPLE_DUPLICATES` and `READ_ACCOUNTING`, which need only shell tools (awk, `sort`, `join`, `grep`), and `MAG_TABLES`, which needs only Python 3 without extra packages, and they have no stub; in other words, the stub run executes their real code on the placeholder files, with the tools installed on the machine.
 - Files use LF line endings (enforced by `.gitattributes`); Slurm rejects scripts with Windows (CRLF) line breaks.
 
 ## Testing
@@ -52,14 +52,15 @@ Before opening a pull request, run the stub test from the repository root. It ch
 
 ```sh
 nextflow lint src/
-nextflow run src/main.nf -profile test -stub-run --step databases --databases_root tests/results/databases
+nextflow run src/main.nf -profile test -stub-run --step databases --databases_root tests/results/databases --databases dorado_models,kraken2,sylph,host,checkm2,gtdbtk,kofam
 nextflow run src/main.nf -profile test -stub-run --step basecalling
 nextflow run src/main.nf -profile test -stub-run --step preprocessing
 nextflow run src/main.nf -profile test -stub-run --step profiling
 nextflow run src/main.nf -profile test -stub-run --step study
+nextflow run src/main.nf -profile test -stub-run --step mags
 ```
 
-The `--databases_root` override keeps the stub downloads out of `tests/data/databases`, which holds the empty placeholder files the other steps read. Nextflow 26.10 parses scripts with the strict syntax parser by default, so run the stub test there as is, and once more with `NXF_SYNTAX_PARSER=v1` if a change touches directives or closures: the two runs should publish the same files under `tests/results/`. Run the five commands from bash, or type each one in full: in zsh, an option kept in an unquoted shell variable reaches Nextflow as a single word, so a `--databases_root` passed that way is silently ignored and the databases stub writes into `tests/data/databases`.
+The `--databases_root` override keeps the stub downloads out of `tests/data/databases`, which holds the empty placeholder files the other steps read. Nextflow 26.10 parses scripts with the strict syntax parser by default, so run the stub test there as is, and once more with `NXF_SYNTAX_PARSER=v1` if a change touches directives or closures: the two runs should publish the same files under `tests/results/`. Run the six commands from bash, or type each one in full: in zsh, an option kept in an unquoted shell variable reaches Nextflow as a single word, so a `--databases_root` passed that way is silently ignored and the databases stub writes into `tests/data/databases`.
 
 When a change affects results (a new tool version, a different threshold), also run it on a small real subset, as described in [`tests/README.md`](tests/README.md), and report the before and after numbers in the pull request.
 

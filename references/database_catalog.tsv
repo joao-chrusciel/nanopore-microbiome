@@ -28,3 +28,7 @@ host	vero-who-p1.0	vero-who-p1.0.fa.gz	https://ftp.ncbi.nlm.nih.gov/genomes/all/
 host	bovine-ars-ucd2.0	bovine-ars-ucd2.0.fa.gz	https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/002/263/795/GCF_002263795.3_ARS-UCD2.0/GCF_002263795.3_ARS-UCD2.0_genomic.fna.gz	md5	b856ff696adbb5bebd858cd28c96878a
 deacon	panhuman-1	panhuman-1.k31w15.idx	https://objectstorage.uk-london-1.oraclecloud.com/n/lrbvkel2wjot/b/human-genome-bucket/o/deacon/3/panhuman-1.k31w15.idx	none	
 deacon	panmouse-1	panmouse-1.k31w15.idx	https://objectstorage.uk-london-1.oraclecloud.com/n/lrbvkel2wjot/b/human-genome-bucket/o/deacon/3/panmouse-1.k31w15.idx	none	
+checkm2	checkm2_v3	uniref100.KO.1.dmnd	https://zenodo.org/records/14897628/files/checkm2_database.tar.gz	sha256_of_file	1b86ef3eac0813c1853f53182c17657045e3763d66f384ec95747261a63ae46f
+gtdbtk	gtdbtk_r232	metadata/metadata.txt	https://data.gtdb.ecogenomic.org/releases/release232/232.0/auxillary_files/gtdbtk_package/full_package/gtdbtk_r232_data.tar.gz	md5	25a59e0352b1fd150c589f56559767d4
+kofam	kofam_2026-10-01	prokaryote.hal	https://www.genome.jp/ftp/db/kofam/archives/2026-10-01/profiles.tar.gz	none	
+kofam_list	kofam_2026-10-01	ko_list.gz	https://www.genome.jp/ftp/db/kofam/archives/2026-10-01/ko_list.gz	none	

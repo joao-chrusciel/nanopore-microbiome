@@ -21,7 +21,9 @@ The examples use a grouping variable called `group`, with the levels `control` (
 - [sylph concordance check](#sylph-concordance-check)
 - [Power](#power)
 - [Limits of the data](#limits-of-the-data)
-- [Roadmap: assembly and function (not in v0.1.0)](#roadmap-assembly-and-function-not-in-v010)
+- [MAG tables](#mag-tables)
+- [Function tables](#function-tables)
+- [Methylation tables](#methylation-tables)
 - [Analysis choices to fix in advance](#analysis-choices-to-fix-in-advance)
 - [Sources](#sources)
 
@@ -508,17 +510,35 @@ For species-level differential abundance the bar is higher, since each species i
 - **Calibrated detection limits:** Without a mock community (for example ZymoBIOMICS D6331) and negative controls in the same runs, the Kraken2 confidence, the filter thresholds and the bleed-through between barcodes cannot be calibrated. The share of reads without a recognized barcode (`unclassified` in `barcode_counts.tsv`) shows that demultiplexing is imperfect, but the rate of reads assigned to the wrong barcode is unknown without controls, so a species near the 0.05% threshold cannot be told apart from bleed-through or from a classifier false positive.
 - **Fungi, viruses and residual human DNA:** The database is prokaryote-only with no human taxon.
 - **Family-level inference with bias invariance:** Family totals are descriptive (McLaren 2019).
-- **Strains, genomes or function:** Metagenome-assembled genomes (MAGs) and functional profiling are on the roadmap, not in v0.1.0 (see [Roadmap: assembly and function](#roadmap-assembly-and-function-not-in-v010)).
+- **Strains or function:** A MAG joins the strains of a species into one sequence, so the MAG tables stop at species level. What the community can do is in the tables of the function step (see [Function tables](#function-tables)).
 - **Direction or causation:** A cross-sectional comparison of groups cannot say whether a microbiome difference precedes, follows or merely accompanies the condition that defines the groups.
 - **Small effects:** Effects smaller than the detectable difference estimated in [Power](#power) are likely to be missed.
 - **A group effect separate from the run:** When `design_check.txt` reports group and run fully confounded, no analysis of these tables can separate the two.
 - **Direct name comparison with older work:** Results obtained with UHGG v2.0.2 use GTDB r202-era names, and about a third of v2.0.2 species names do not exist in r232; NCBI-based papers need the family crosswalk; MGYG-only species have no literature name at all.
 
-## Roadmap: assembly and function (not in v0.1.0)
+## MAG tables
 
-Two layers would go beyond counting reads per species, and neither is in v0.1.0, the first of them rebuilding genomes from the reads themselves: overlapping reads of each sample would be joined into longer stretches of sequence (assembly), and those stretches grouped into draft genomes of single organisms (binning), using how their coverage rises and falls together across the samples of the same run. Technically, the plan is metaMDBG 1.4 in nanoMDBG mode (`--in-ont`) per sample, SemiBin2 multi-sample binning in `long_read` mode within each run, CheckM2 1.1.0 to estimate the completeness and contamination of each MAG, and taxonomy from skani or sylph against GTDB instead of GTDB-Tk (the standard GTDB classifier for genomes), which needs about 140 GB of memory for bacteria. The simpler route is nf-core/mag 5.5.0 (a community Nextflow pipeline for assembly and binning) run on the clean FASTQ files (host-free and filtered, in `preprocessing/fastq_clean/` of each run).
+The mags step writes tables with one row per genome (MAG, metagenome-assembled genome) and one column per sample, in the same shape as the Kraken2 tables, described file by file in [`outputs.md`](outputs.md#mag-outputs). This guide does not propose an analysis for them, and the points below only say what the numbers contain:
 
-The second layer asks what the community can do rather than who is in it (functional profiling). HUMAnN, the usual tool for this, is not validated for long reads, so the routes for ONT data are gene calls on the assemblies annotated with KofamScan or eggNOG-mapper 2.1.15, or DIAMOND searches on the reads with `-F 15` (a frameshift-aware mode that DIAMOND documents for error-prone nanopore reads). Either route gives a table of gene functions per sample, which Omixer-RPM turns into gut-brain modules (GBMs, defined in Valles-Colomer 2019) and gut metabolic modules (GMMs). The resource figures behind each choice are in the roadmap section of [`specification.md`](specification.md), and none of these layers changes the count tables this document starts from.
+- **Partial community:** Only the dominant species become MAGs, so the counts cover part of the reads. The `mapped_pct` column of `reports/mapping_summary.tsv` shows how much of each sample aligned to the MAGs, and `mag_relative_abundance_pct.tsv` includes the row `unmapped`.
+- **Presence by covered fraction:** A few reads can align to a genome through a region shared with another species, so a count above zero does not mean that the genome is there. `mag_covered_fraction.tsv` gives the share of each genome that was covered, which also falls in samples of low depth.
+- **Origin of the genomes:** The MAGs come from the samples of the study, without using their groups. A species with no MAG is not absent, and its place is in the Kraken2 tables.
+
+## Function tables
+
+The function step writes tables with one row per KEGG ortholog (KO, a family of genes with the same job) and one column per sample, in the same shape as the species tables, described in [`outputs.md`](outputs.md#function-outputs). As with the MAGs, no analysis is proposed here:
+
+- **`ko_read_counts.tsv`:** Integer counts of alignments to the genes of each KO.
+- **`ko_mean_depth.tsv`:** Depth of each KO, the kind of table that programs of modules and pathways receive. The modules (for example gut-brain modules) are not calculated by the pipeline.
+- **`ko_copies_per_genome.tsv`:** Copies of the gene in an average genome of the sample (0.1 is about one genome in ten).
+
+A zero means that the gene was not assembled or that no read of the sample reached it, which in a shallow sample is weak evidence of absence. The column `genome_depth` of `function_summary.tsv` shows how deep each sample is.
+
+## Methylation tables
+
+The methylation step writes one row per motif of each MAG and one column per sample (`motif_methylation_pct.tsv`), with `NA` where the readings were too few, and the counts behind each percentage are in `motif_methylation.tsv` (`modified_calls` and `valid_calls`). The files are described in [`outputs.md`](outputs.md#methylation-outputs).
+
+A bacterium with the enzyme usually methylates nearly every place of its motif, but the measured percentage stays below 100, in part because some readings are misclassified. On public stool reads (HAC v5.0.0), four motifs of one genome gave between 59% and 86%, and two halves of the same reads differed by less than 1 percentage point. Hence a percentage is comparable between samples for the same motif, and not between motifs.
 
 ## Analysis choices to fix in advance
 

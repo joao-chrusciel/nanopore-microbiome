@@ -1,5 +1,5 @@
 process MERGE_DEDUP {
-    publishDir "${params.results_root}/${params.run_id}/preprocessing/bam_raw/", mode: params.publish_mode, overwrite: true, pattern: "*.raw.bam", enabled: params.publish_raw_bam
+    publishDir "${params.results_root}/${params.run_id}/preprocessing/bam_raw/", mode: params.publish_mode, overwrite: true, pattern: "*.raw.bam", enabled: params.publish_raw_bam.toString().toBoolean()
     publishDir "${params.results_root}/${params.run_id}/preprocessing/metrics/", mode: params.publish_mode, overwrite: true, pattern: "*.metrics_*.tsv"
     label 'cpu_mid'
     label 'preprocessing'

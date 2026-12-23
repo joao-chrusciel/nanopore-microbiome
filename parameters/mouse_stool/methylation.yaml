@@ -1,0 +1,11 @@
+project_name: "mouse_stool"
+step: "methylation"
+mag_map_preset: "lr:hq"
+mag_min_read_identity: 90
+methylation_filter_percentile: 10
+methylation_seed: 42
+motif_min_coverage: 5
+motif_min_sites: 300
+motif_min_fraction: 0.85
+motif_min_calls: 50
+motif_exhaustive_search: false

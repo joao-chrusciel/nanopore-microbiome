@@ -1,0 +1,43 @@
+Bootstrap: docker
+From: mambaorg/micromamba@{{ MICROMAMBA_DIGEST }}
+
+%post
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    micromamba install -y -n base -c conda-forge -c bioconda --strict-channel-priority \
+        metamdbg={{ METAMDBG_VERSION }} \
+        minimap2={{ MINIMAP2_VERSION }} \
+        samtools={{ SAMTOOLS_VERSION }} \
+        seqkit={{ SEQKIT_VERSION }} \
+        coverm={{ COVERM_VERSION }} \
+        procps-ng={{ PROCPS_NG_VERSION }}
+    micromamba clean --all --yes
+    micromamba env export -n base --explicit > /opt/conda/environment.lock
+
+%environment
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    export PATH="/opt/conda/bin:$PATH"
+    export LANG="C.UTF-8"
+    export LC_ALL="C.UTF-8"
+
+%test
+    metaMDBG --help
+    minimap2 --version
+    samtools --version
+    seqkit version
+    coverm --version
+    ps --version
+
+%labels
+    author Joao Henrique Chrusciel
+    version {{ IMAGES_VERSION }}
+    base mambaorg/micromamba:{{ MICROMAMBA_TAG }}@{{ MICROMAMBA_DIGEST }}
+
+%help
+    Metagenome assembly, read mapping and genome abundance for nanopore-microbiome.
+
+    metamdbg=={{ METAMDBG_VERSION }}
+    minimap2=={{ MINIMAP2_VERSION }}
+    samtools=={{ SAMTOOLS_VERSION }}
+    seqkit=={{ SEQKIT_VERSION }}
+    coverm=={{ COVERM_VERSION }}
+    procps-ng=={{ PROCPS_NG_VERSION }}

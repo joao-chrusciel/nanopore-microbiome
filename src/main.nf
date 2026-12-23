@@ -3,6 +3,9 @@ include { BASECALLING }   from './sub_workflows/BASECALLING.nf'
 include { PREPROCESSING } from './sub_workflows/PREPROCESSING.nf'
 include { PROFILING }     from './sub_workflows/PROFILING.nf'
 include { STUDY }         from './sub_workflows/STUDY.nf'
+include { MAGS }          from './sub_workflows/MAGS.nf'
+include { FUNCTION }      from './sub_workflows/FUNCTION.nf'
+include { METHYLATION }   from './sub_workflows/METHYLATION.nf'
 
 def readSamplesheet(String sheet_path) {
     def lines = file(sheet_path, checkIfExists: true).text
@@ -123,7 +126,7 @@ def reportsFolder() {
 }
 
 def sampleName(file_path) {
-    return file_path.name.replaceFirst(/(\.metrics_.+|\.fastq\.gz|\.kreport|\.sylphmpa|\.hostile\.json|\.(raw|clean)\.seqkit\.tsv|_NanoStats\.txt)$/, '')
+    return file_path.name.replaceFirst(/(\.metrics_.+|\.fastq\.gz|\.clean\.bam|\.kreport|\.sylphmpa|\.hostile\.json|\.(raw|clean)\.seqkit\.tsv|_NanoStats\.txt)$/, '')
 }
 
 def keepSamples(List file_list, List samples, String what) {
@@ -134,13 +137,34 @@ def keepSamples(List file_list, List samples, String what) {
     return file_list.findAll { f -> sampleName(f) in samples }
 }
 
+def cleanFastq(List<String> runs) {
+    def fastq_files = runs.collectMany { run ->
+        def manifest = readRunManifest("${params.results_root}/${run}")
+        def clean    = keepSamples(files("${params.results_root}/${run}/preprocessing/fastq_clean/*.fastq.gz"), manifest.profiled, "clean FASTQ files of ${run}")
+        def missing  = manifest.profiled - clean.collect { fq -> sampleName(fq) }
+        if (missing) {
+            error "Clean FASTQ missing for sample(s) ${missing.join(', ')} in ${params.results_root}/${run}/preprocessing/fastq_clean"
+        }
+        clean
+    }
+    def names    = fastq_files.collect { fq -> sampleName(fq) }
+    def repeated = names.findAll { name -> names.count(name) > 1 }.unique()
+    if (repeated) {
+        error "Sample names repeat across runs and cannot be combined: ${repeated.join(', ')}"
+    }
+    if (!names) {
+        error "No clean FASTQ found for run(s) ${runs.join(', ')}. Run --step preprocessing for them first."
+    }
+    return fastq_files.sort { fq -> fq.name }
+}
+
 workflow {
     def tested_nextflow = ['26.10.7', '26.10.8']
     if (!(nextflow.version.toString() in tested_nextflow)) {
         log.warn "This pipeline was tested on Nextflow ${tested_nextflow.join(' and ')}, and this run uses ${nextflow.version}. To run on a tested release, start the command with NXF_VER=26.10.7 (Nextflow downloads that release once and leaves the installed one unchanged)."
     }
 
-    def steps = ['databases', 'basecalling', 'preprocessing', 'profiling', 'study']
+    def steps = ['databases', 'basecalling', 'preprocessing', 'profiling', 'study', 'mags', 'function', 'methylation']
     if (!(params.step in steps)) {
         error "Set --step to one of: ${steps.join(', ')}. See README.md (Usage)."
     }
@@ -159,6 +183,10 @@ workflow {
     def deacon_index       = params.host_deacon_index ?: (params.host_deacon_name ? "${params.databases_root}/deacon/${params.host_deacon_name}/${params.host_deacon_name}.k31w15.idx" : null)
     def sylph_db           = params.sylph_db ?: "${params.databases_root}/sylph/${params.sylph_db_name}/${params.sylph_db_name}.syl2db"
     def sylph_taxonomy_dir = params.sylph_taxonomy_dir ?: "${params.databases_root}/sylph_taxonomy/${params.sylph_taxonomy}"
+    def checkm2_db         = params.checkm2_db ?: "${params.databases_root}/checkm2/${params.checkm2_db_name}"
+    def gtdbtk_db          = params.gtdbtk_db ?: "${params.databases_root}/gtdbtk/${params.gtdbtk_db_name}"
+    def kofam_db           = params.kofam_db ?: "${params.databases_root}/kofam/${params.kofam_db_name}"
+    def kofam_list         = params.kofam_list ?: "${params.databases_root}/kofam_list/${params.kofam_db_name}/ko_list.gz"
     def mods_models        = params.basecall_mods ? params.basecall_mods.tokenize(',').collect { mod -> "${params.basecall_model}_${mod.trim()}".toString() } : []
 
     if (params.step == 'databases') {
@@ -174,11 +202,14 @@ workflow {
         sylph database / taxonomy       : ${params.sylph_db_name} / ${params.sylph_taxonomy}
         host index                      : ${params.host_name}
         deacon index (optional)         : ${params.host_deacon_name ?: 'none'}
+        checkm2 database (mags)         : ${params.checkm2_db_name}
+        gtdb-tk reference (mags)        : ${params.gtdbtk_db_name}
+        kofam profiles (function)       : ${params.kofam_db_name}
         ===============================================================
         """.stripIndent()
 
         def groups         = params.databases.tokenize(',').collect { group -> group.trim() }
-        def allowed_groups = ['dorado_models', 'kraken2', 'sylph', 'host']
+        def allowed_groups = ['dorado_models', 'kraken2', 'sylph', 'host', 'checkm2', 'gtdbtk', 'kofam']
         def unknown_groups = groups - allowed_groups
         if (!groups || unknown_groups) {
             error "--databases must list one or more of ${allowed_groups.join(', ')}, separated by commas; got '${params.databases}'"
@@ -197,6 +228,16 @@ workflow {
             if (params.host_deacon_name) {
                 wanted << [kinds: ['deacon'], name: params.host_deacon_name]
             }
+        }
+
+        if ('checkm2' in groups) {
+            wanted << [kinds: ['checkm2'], name: params.checkm2_db_name]
+        }
+        if ('gtdbtk' in groups) {
+            wanted << [kinds: ['gtdbtk'], name: params.gtdbtk_db_name]
+        }
+        if ('kofam' in groups) {
+            wanted << [kinds: ['kofam', 'kofam_list'], name: params.kofam_db_name]
         }
 
         def selected = []
@@ -344,8 +385,8 @@ workflow {
         kraken2 minimum hit groups      : ${params.kraken2_min_hit_groups}
         kraken2 memory mapping          : ${params.kraken2_memory_mapping}
         sylph cross-check               : ${params.enable_sylph}
-        sylph database                  : ${params.enable_sylph ? sylph_db : 'not used'}
-        sylph taxonomy                  : ${params.enable_sylph ? params.sylph_taxonomy : 'not used'}
+        sylph database                  : ${params.enable_sylph.toString().toBoolean() ? sylph_db : 'not used'}
+        sylph taxonomy                  : ${params.enable_sylph.toString().toBoolean() ? params.sylph_taxonomy : 'not used'}
         output directory                : ${run_root}/profiling
         ===============================================================
         """.stripIndent()
@@ -378,9 +419,9 @@ workflow {
             file(kraken2_taxonomy, checkIfExists: true),
             params.kraken2_confidence,
             params.kraken2_min_hit_groups,
-            params.kraken2_memory_mapping,
-            params.enable_sylph ? file(sylph_db, checkIfExists: true) : [],
-            params.enable_sylph ? file(sylph_taxonomy_dir, checkIfExists: true) : [],
+            params.kraken2_memory_mapping.toString().toBoolean(),
+            params.enable_sylph.toString().toBoolean() ? file(sylph_db, checkIfExists: true) : [],
+            params.enable_sylph.toString().toBoolean() ? file(sylph_taxonomy_dir, checkIfExists: true) : [],
             params.sylph_taxonomy,
             file(params.multiqc_config, checkIfExists: true),
             "${run_root}/profiling"
@@ -461,6 +502,184 @@ workflow {
             sylph_mpa,
             metrics,
             file(kraken2_taxonomy, checkIfExists: true),
+            out_dir
+        )
+    }
+
+    if (params.step == 'mags') {
+        if (!params.study_runs) {
+            error "--step mags needs --study_runs with the run ids to combine, e.g. --study_runs run01,run02"
+        }
+        def runs    = params.study_runs.tokenize(',').collect { run -> run.trim() }
+        def out_dir = "${params.results_root}/study_${params.project_name}/mags"
+
+        def fastq_files = cleanFastq(runs)
+        def names       = fastq_files.collect { fq -> sampleName(fq) }
+        if ('coassembly' in names) {
+            error "The sample name 'coassembly' is reserved for the pooled assembly; rename the sample or set --enable_coassembly false"
+        }
+
+        log.info """
+        ===============================================================
+        MAGS - assemble, bin and quantify genomes across runs
+        ===============================================================
+        runs                            : ${runs.join(', ')}
+        samples                         : ${names.size()}
+        pooled co-assembly              : ${params.enable_coassembly}
+        minimum contig length (bp)      : ${params.assembly_min_contig_length} kept, ${params.binning_min_contig_length} binned
+        mapping preset (minimap2)       : ${params.mag_map_preset}
+        MAG quality                     : completeness >= ${params.mag_min_completeness}%, contamination <= ${params.mag_max_contamination}%
+        dereplication (ANI)             : ${params.mag_ani}%
+        checkm2 database                : ${checkm2_db}
+        gtdb-tk taxonomy                : ${params.enable_gtdbtk.toString().toBoolean() ? gtdbtk_db : 'not used'}
+        output directory                : ${out_dir}
+        ===============================================================
+        """.stripIndent()
+
+        def settings = [
+            min_contig_length:  params.assembly_min_contig_length,
+            map_preset:         params.mag_map_preset,
+            min_binning_length: params.binning_min_contig_length,
+            min_bin_kb:         params.binning_min_bin_kb,
+            seed:               params.binning_seed,
+            checkm2_low_memory: params.checkm2_low_memory.toString().toBoolean(),
+            min_completeness:   params.mag_min_completeness,
+            max_contamination:  params.mag_max_contamination,
+            ani:                params.mag_ani,
+            min_read_identity:  params.mag_min_read_identity,
+            min_read_aligned:   params.mag_min_read_aligned,
+            gtdbtk_memory:      params.gtdbtk_memory.toString().replaceAll(/\s*GB?$/, "G")
+        ]
+        def checkm2_files = files("${checkm2_db}/**.dmnd")
+        if (checkm2_files.size() != 1) {
+            error "Expected one CheckM2 database (*.dmnd) under ${checkm2_db}, found ${checkm2_files.size()}. Run --step databases --databases checkm2 first."
+        }
+
+        MAGS(
+            channel.fromList(fastq_files).map { fq -> tuple(sampleName(fq), fq) },
+            params.enable_coassembly.toString().toBoolean() && names.size() > 1 ? channel.of(tuple('coassembly', fastq_files)) : channel.empty(),
+            settings,
+            checkm2_files[0],
+            params.enable_gtdbtk.toString().toBoolean() ? file(gtdbtk_db, checkIfExists: true) : [],
+            out_dir
+        )
+    }
+
+    if (params.step == 'function') {
+        if (!params.study_runs) {
+            error "--step function needs --study_runs with the run ids to combine, e.g. --study_runs run01,run02"
+        }
+        def runs        = params.study_runs.tokenize(',').collect { run -> run.trim() }
+        def study_dir   = "${params.results_root}/study_${params.project_name}"
+        def out_dir     = "${study_dir}/function"
+        def fastq_files = cleanFastq(runs)
+        def names       = fastq_files.collect { fq -> sampleName(fq) }
+
+        def wanted_sets = names + (params.enable_coassembly.toString().toBoolean() && names.size() > 1 ? ['coassembly'] : [])
+        def contig_sets = wanted_sets.collect { name -> tuple(name, file("${study_dir}/mags/assembly/${name}.contigs.fasta.gz")) }
+        def absent_sets = contig_sets.findAll { _name, fasta -> !fasta.exists() }.collect { name, _fasta -> name }
+        if (absent_sets) {
+            error "Contigs missing for ${absent_sets.join(', ')} in ${study_dir}/mags/assembly. Run --step mags with the same --study_runs, --project_name and --enable_coassembly first."
+        }
+        def contig_to_mag = file("${study_dir}/mags/tables/contig_to_mag.tsv")
+        if (!contig_to_mag.exists()) {
+            log.warn "No ${contig_to_mag}, so the gene tables come without the MAG of each gene."
+        }
+        def target_proteins = params.target_proteins ? file(params.target_proteins, checkIfExists: true) : []
+        def target_kos      = params.target_kos ? file(params.target_kos, checkIfExists: true) : []
+        if (target_kos && target_kos.readLines()[0].tokenize('\t') != ['target', 'ko']) {
+            error "--target_kos must be a tab-separated file with the header 'target<TAB>ko'; got ${params.target_kos}"
+        }
+
+        log.info """
+        ===============================================================
+        FUNCTION - genes, KEGG orthologs and target genes per sample
+        ===============================================================
+        runs                            : ${runs.join(', ')}
+        samples                         : ${names.size()}
+        contigs                         : ${study_dir}/mags/assembly (${wanted_sets.size()} assemblies)
+        protein clusters                : ${params.protein_cluster_identity}% identity, ${params.protein_cluster_coverage}% coverage
+        kofam profiles                  : ${kofam_db} (${params.kofam_profile_set})
+        minimum read identity           : ${params.gene_min_read_identity}%
+        target proteins / target kos    : ${params.target_proteins ?: 'none'} / ${params.target_kos ?: 'none'}
+        output directory                : ${out_dir}
+        ===============================================================
+        """.stripIndent()
+
+        def settings = [
+            min_cluster_identity: params.protein_cluster_identity as BigDecimal,
+            min_cluster_coverage: params.protein_cluster_coverage as BigDecimal,
+            proteins_per_task:    params.kofam_proteins_per_task as Integer,
+            profile_set:          params.kofam_profile_set,
+            map_preset:           params.mag_map_preset,
+            min_read_identity:    params.gene_min_read_identity as BigDecimal,
+            min_target_identity:  params.target_min_identity,
+            min_target_coverage:  params.target_min_coverage
+        ]
+
+        FUNCTION(
+            channel.fromList(fastq_files).map { fq -> tuple(sampleName(fq), fq) },
+            channel.fromList(contig_sets),
+            settings,
+            file(kofam_db, checkIfExists: true),
+            file(kofam_list, checkIfExists: true),
+            contig_to_mag.exists() ? contig_to_mag : [],
+            target_proteins,
+            target_kos,
+            out_dir
+        )
+    }
+
+    if (params.step == 'methylation') {
+        if (!params.study_runs) {
+            error "--step methylation needs --study_runs with the run ids to combine, e.g. --study_runs run01,run02"
+        }
+        def runs      = params.study_runs.tokenize(',').collect { run -> run.trim() }
+        def study_dir = "${params.results_root}/study_${params.project_name}"
+        def out_dir   = "${study_dir}/methylation"
+        def names     = cleanFastq(runs).collect { fq -> sampleName(fq) }
+        def bam_files = runs.collectMany { run -> files("${params.results_root}/${run}/preprocessing/bam_clean/*.clean.bam") }.findAll { bam -> sampleName(bam) in names }
+        def no_bam    = names - bam_files.collect { bam -> sampleName(bam) }
+        if (no_bam) {
+            error "Clean BAM missing for sample(s) ${no_bam.join(', ')}. The methylation tags are only in the BAM files, not in the FASTQ files."
+        }
+        def genomes   = files("${study_dir}/mags/genomes/*.fa")
+        if (!genomes) {
+            error "No genome in ${study_dir}/mags/genomes. Run --step mags with the same --study_runs and --project_name first."
+        }
+
+        log.info """
+        ===============================================================
+        METHYLATION - modified motifs of each MAG and their level per sample
+        ===============================================================
+        runs                            : ${runs.join(', ')}
+        samples                         : ${names.size()}
+        genomes                         : ${genomes.size()} (${study_dir}/mags/genomes)
+        minimum read identity           : ${params.mag_min_read_identity}%
+        calls filtered out              : ${params.methylation_filter_percentile}% least confident, same threshold in every sample
+        motif search                    : coverage >= ${params.motif_min_coverage}, sites >= ${params.motif_min_sites}, methylated fraction >= ${params.motif_min_fraction}
+        exhaustive motif search         : ${params.motif_exhaustive_search}
+        output directory                : ${out_dir}
+        ===============================================================
+        """.stripIndent()
+
+        def settings = [
+            map_preset:        params.mag_map_preset,
+            min_read_identity: params.mag_min_read_identity as BigDecimal,
+            filter_percentile: params.methylation_filter_percentile as BigDecimal,
+            seed:              params.methylation_seed,
+            min_coverage:      params.motif_min_coverage,
+            min_sites:         params.motif_min_sites,
+            min_fraction:      params.motif_min_fraction,
+            min_calls:         params.motif_min_calls,
+            exhaustive_search: params.motif_exhaustive_search.toString().toBoolean()
+        ]
+
+        METHYLATION(
+            channel.fromList(bam_files).map { bam -> tuple(sampleName(bam), bam) },
+            channel.fromList(genomes).map { fasta -> tuple(fasta.baseName, fasta) },
+            file("${study_dir}/mags/tables/mags.tsv", checkIfExists: true),
+            settings,
             out_dir
         )
     }
